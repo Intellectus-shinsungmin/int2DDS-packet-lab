@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>int2DDS · Packet Lab</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+<link rel="stylesheet" href="style.css">
+<header><div class="row"><b class="logo">≋</b><strong>int2DDS</strong><span>Packet Lab</span></div><button id="settings">⚙　빌드 설정</button></header>
+<main>
+<dialog id="buildDialog">
+<h2>int2DDS 빌드 설정 <button id="close">닫기</button></h2>
+<div class="row"><select id="environment" aria-label="실행 환경">
+<option value="builtin">내장 실행 파일 · Windows</option>
+<option value="windows">Windows 소스 빌드</option>
+<option value="wsl">WSL2 소스 빌드</option>
+</select>
+<label id="distroLabel">배포판<input id="distro" value="Ubuntu"></label></div>
+<div id="custom">
+<label>int2DDS 경로 · Cargo.toml, dds, derive, idl이 있는 루트<input id="root" spellcheck="false"></label>
+<p>필요한 패키지를 인터넷에서 다운로드합니다. 빌드 스크립트가 실행되므로 신뢰하는 소스만 선택하세요.</p>
+</div>
+<p id="buildInfo" role="status"></p>
+<pre id="buildLog" hidden></pre>
+<button id="build" class="primary">빌드 후 적용</button>
+</dialog>
+<div id="active"></div>
+<section class="row bar">
+<div class="row"><select id="mode" aria-label="Transport"><option value="udp">UDP</option><option value="tcp">TCP</option></select>
+<label>Domain <input id="domain" type="number" min="0" max="99" value="42"></label>
+<select id="level" aria-label="Log level"><option value="info">Info</option><option value="debug">Debug</option></select>
+<button class="primary" id="start">▶　실행</button><button id="stop" disabled>■　중지</button></div>
+<div id="state">●　대기 중</div>
+</section>
+<div class="layout">
+<aside>
+<section><h2>IDL 타입 <small>STATIC · FINAL</small></h2>
+<label>타입 이름<input id="type" value="LabText"></label>
+<div id="fields"></div><button id="addField">＋ 필드 추가</button>
+<label for="idl">IDL 직접 편집</label>
+<textarea id="idl" spellcheck="false" rows="7"></textarea>
+<p id="idlStatus" role="status"></p>
+<button id="deploy" class="primary">타입 재생성 및 Pub/Sub 배포</button>
+<p id="deployed" role="status"></p>
+</section>
+<section><h2>Endpoints <small>PacketLab</small></h2>
+<div id="peers"></div></section>
+</aside>
+<article>
+<section><h2>RTPS 패킷 <button id="reset">기본값 복원</button></h2>
+<div class="grid">
+<label>Protocol · hex<input id="magic" value="52545053"></label>
+<label>Version · hex<input id="version" value="0203"></label>
+<label>Vendor · hex<input id="vendor" value="0119"></label>
+<label class="wide">GUID prefix · 12 B<input id="prefix"></label>
+</div></section>
+<div id="blocks"></div>
+<div class="row"><select id="kind"><option>DATA</option><option>INFO_TS</option><option>INFO_DST</option><option>HEARTBEAT</option><option>RAW</option></select><button id="add">＋ 서브메시지</button></div>
+</article>
+<aside>
+<section><h2>Wire preview <small id="size"></small></h2>
+<pre id="preview"></pre>
+<label><input type="checkbox" id="manual"> 전체 패킷 HEX 직접 편집</label>
+<textarea id="raw" hidden rows="5" aria-label="Raw packet"></textarea>
+<p id="error" role="alert"></p>
+<button id="send" class="primary">패킷 전송　↗</button>
+</section>
+<section class="console"><h2>실시간 로그 <button id="clear">지우기</button></h2>
+<output id="result">Sub take 대기 중</output>
+<div class="row"><select id="filter"><option value="">전체</option><option value="rx">Sub</option><option value="tx">Pub</option><option value="err">경고 · 오류</option></select><label><input type="checkbox" id="follow" checked> 자동 스크롤</label></div>
+<div id="logs"></div>
+</section>
+</aside>
+</div>
+</main>
+<script src="app.js"></script>
+</html>

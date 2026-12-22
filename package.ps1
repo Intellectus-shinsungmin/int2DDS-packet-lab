@@ -1,0 +1,52 @@
+[CmdletBinding(DefaultParameterSetName='Source')]
+param(
+    [Parameter(Mandatory,ParameterSetName='Source')][string]$Int2DDSRoot,
+    [Parameter(Mandatory,ParameterSetName='Prebuilt')][string]$WorkerPath,
+    [string]$WebViewSdk
+)
+$ErrorActionPreference = 'Stop'
+$dist = Join-Path $PSScriptRoot 'dist\packet-lab'
+$work = Join-Path $PSScriptRoot 'target\package'
+$app = Join-Path $dist 'portable'
+$ui = Join-Path $app 'ui'
+New-Item -ItemType Directory -Force $work,$ui | Out-Null
+if (!$WebViewSdk) {
+    $nuget = Join-Path $env:USERPROFILE '.nuget\packages\microsoft.web.webview2'
+    $WebViewSdk = (Get-ChildItem -Path $nuget -Directory -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+}
+if (!$WebViewSdk) { throw 'Specify the extracted WebView2 SDK with -WebViewSdk.' }
+$managed = Join-Path $WebViewSdk 'lib\net462'
+if (!(Test-Path $managed)) { $managed = $WebViewSdk }
+$loader = Join-Path $WebViewSdk 'runtimes\win-x64\native\WebView2Loader.dll'
+if (!(Test-Path $loader)) { $loader = Join-Path $WebViewSdk 'WebView2Loader.dll' }
+Copy-Item -LiteralPath $loader -Destination $app -Force
+foreach ($part in 'Core','WinForms') {
+    Copy-Item -LiteralPath (Join-Path $managed "Microsoft.Web.WebView2.$part.dll") -Destination $app -Force
+}
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$common = @('/nologo','/platform:x64','/optimize+','/codepage:65001','/reference:System.Web.Extensions.dll',
+    "/resource:$PSScriptRoot\rust\endpoint.rs,endpoint.rs","/resource:$PSScriptRoot\rust\worker.rs,worker.rs",
+    "$PSScriptRoot\app\Engine.cs","$PSScriptRoot\app\BuildTarget.cs")
+if ($PSCmdlet.ParameterSetName -eq 'Source') {
+    & $csc /target:exe "/out:$work\BuildWorker.exe" @common "$PSScriptRoot\packaging\BuildWorker.cs"
+    if ($LASTEXITCODE) { throw 'Worker builder compilation failed.' }
+    & "$work\BuildWorker.exe" (Get-Item -LiteralPath $Int2DDSRoot).FullName "$app\packet_lab.exe"
+    if ($LASTEXITCODE) { throw 'Worker build failed.' }
+} else {
+    Copy-Item -LiteralPath $WorkerPath -Destination "$app\packet_lab.exe" -Force
+}
+Copy-Item -LiteralPath "$PSScriptRoot\app\PacketLab.exe.config" -Destination $app -Force
+foreach ($name in 'LICENSE','NOTICE','Third_Party_Licenses.md') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $app -Force
+}
+foreach ($name in 'index.html','style.css','app.js') {
+    Copy-Item -LiteralPath (Join-Path "$PSScriptRoot\ui" $name) -Destination $ui -Force
+}
+$options = @('/target:winexe',"/win32manifest:$PSScriptRoot\app\PacketLab.manifest",
+    "/out:$app\PacketLab.exe", "/reference:$app\Microsoft.Web.WebView2.WinForms.dll",
+    "/reference:$app\Microsoft.Web.WebView2.Core.dll", "$PSScriptRoot\app\Desktop.cs")
+& $csc @options @common
+if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }
+& "$PSScriptRoot\packaging\installer.ps1" -App $app -Output "$dist\int2DDS-Packet-Lab-x64.msi"
+Compress-Archive -LiteralPath $app,"$PSScriptRoot\README.md" -DestinationPath "$dist\int2DDS-Packet-Lab-portable.zip" -Force

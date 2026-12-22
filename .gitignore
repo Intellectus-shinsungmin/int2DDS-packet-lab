@@ -1,0 +1,6 @@
+/dist/
+/target/
+/.vs/
+*.user
+*.suo
+*.log

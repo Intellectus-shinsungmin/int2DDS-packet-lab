@@ -1,0 +1,252 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
+
+namespace PacketLab {
+    public sealed class BuildTarget {
+        public string Mode = "builtin", WindowsRoot = "", LinuxRoot = "", Distro = "Ubuntu";
+        public string Slot = "";
+        public string TypeName = "LabText";
+        public string[][] Fields = new[]{new[]{"message","string"}};
+        static readonly Dictionary<string,string> Kinds = new Dictionary<string,string> {
+            {"string","string"}, {"bool","boolean"}, {"int32","long"}, {"uint32","unsigned long"},
+            {"float32","float"}, {"float64","double"}
+        };
+
+        public static string Idl(IList schema) {
+            var name = (string)schema[0];
+            var fields = (IList)schema[1];
+            const string identifier = @"\A[A-Za-z][A-Za-z0-9_]{0,62}\z";
+            if (!Regex.IsMatch(name,identifier) || fields.Count < 1 || fields.Count > 32)
+                throw new Exception("타입 이름과 필드 수를 확인하세요.");
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var idl = new StringBuilder("@final\nstruct " + name + " {\n");
+            foreach (IList field in fields) {
+                string kind;
+                if (!Regex.IsMatch((string)field[0],identifier) || !names.Add((string)field[0]) ||
+                    !Kinds.TryGetValue((string)field[1],out kind))
+                    throw new Exception("필드 이름, 중복 또는 타입을 확인하세요.");
+                idl.Append("    ").Append(kind).Append(" ").Append(field[0]).Append(";\n");
+            }
+            return idl.Append("};\n").ToString();
+        }
+        public string CompiledIdl() { return Idl(new object[]{TypeName,Fields}); }
+        public bool Available() {
+            return Mode == "builtin" || ((Slot=="a" || Slot=="b") && File.Exists(Path.Combine(LocalRoot,Worker)));
+        }
+        bool Linux { get { return Mode == "wsl"; } }
+        string Root { get { return Linux ? LinuxRoot : WindowsRoot; } }
+        string LocalRoot {
+            get { return Linux ? @"\\wsl.localhost\" + Distro + LinuxRoot.Replace('/','\\') : WindowsRoot; }
+        }
+        internal bool Packaging { get; set; }
+        string Output { get { return "target/packet-lab-" + (Packaging ? "package" : Mode); } }
+        string Worker {
+            get { return Mode == "builtin" ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "packet_lab.exe")
+                : Output + "/debug/packet_lab_" + Slot + (Linux ? "" : ".exe"); }
+        }
+        [ScriptIgnore]
+        public string Label {
+            get { return Mode == "builtin" ? "내장 실행 파일 · Windows x64" :
+                (Linux ? "WSL2 · " + Distro : "Windows") + "  /  " + Root; }
+        }
+        public object Info() {
+            return new { label = Label, environment = Mode, distro = Distro, windows = WindowsRoot,
+                         wsl = LinuxRoot, schema = new object[]{TypeName,Fields}, available = Available() };
+        }
+
+        public BuildTarget Select(string mode, string root, string distro, IList schema) {
+            var next = (BuildTarget)MemberwiseClone();
+            next.Mode = mode;
+            if (mode=="builtin") {
+                next.Slot="";
+                next.TypeName="LabText";
+                next.Fields=new[]{new[]{"message","string"}};
+            } else {
+                Idl(schema);
+                next.Slot=Slot=="a" ? "b" : "a";
+                next.TypeName=(string)schema[0];
+                next.Fields=((IList)schema[1]).Cast<IList>().Select(f=>new[]{(string)f[0],(string)f[1]}).ToArray();
+            }
+            if (mode == "wsl") { next.LinuxRoot = root; next.Distro = distro; }
+            if (mode == "windows") next.WindowsRoot = root;
+            next.CheckRoot();
+            return next;
+        }
+
+        void CheckRoot() {
+            if (Mode == "builtin") return;
+            if (Linux) {
+                if (!Regex.IsMatch(Distro, @"^[\w.-]+$") || Distro == "." || Distro == ".." ||
+                    !Root.StartsWith("/") || Root.Contains("\\") || Root.Split('/').Contains(".."))
+                    throw new Exception("WSL 배포판 및 Linux 절대 경로를 확인하세요.");
+            } else if (Mode != "windows" || !Regex.IsMatch(Root, @"^[A-Za-z]:[\\/]")) {
+                throw new Exception("Windows 드라이브의 절대 경로를 입력하세요. WSL 경로는 WSL2를 선택하세요.");
+            }
+            foreach (var file in new[]{"Cargo.toml","dds/Cargo.toml","derive/Cargo.toml","idl/Cargo.toml"})
+                if (!File.Exists(Path.Combine(LocalRoot,file)))
+                    throw new Exception(file + " 파일을 찾을 수 없습니다. 배포판과 소스 경로를 확인하세요.");
+        }
+
+        public void Validate() {
+            CheckRoot();
+            if (!Available() || !File.Exists(Mode == "builtin" ? Worker : Path.Combine(LocalRoot,Worker)))
+                throw new Exception("실행 파일이 없습니다. 빌드 설정에서 다시 빌드하세요.");
+        }
+
+        static string Quote(string arg) {
+            if (arg.Length > 0 && !arg.Any(c => Char.IsWhiteSpace(c) || c == '"')) return arg;
+            return "\"" + Regex.Replace(arg, "(\\\\*)(\"|$)", m =>
+                new string('\\', m.Groups[1].Length * 2) + (m.Groups[2].Length == 0 ? "" : "\\\"")) + "\"";
+        }
+
+        ProcessStartInfo Command(string program, params string[] args) {
+            if (Linux) {
+                args = new[]{"--distribution", Distro, "--cd", Root, "--exec", program}.Concat(args).ToArray();
+                program = Path.Combine(Environment.SystemDirectory, "wsl.exe");
+            }
+            return new ProcessStartInfo(program, String.Join(" ",args.Select(Quote))) {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+                RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                WorkingDirectory = Mode == "windows" ? Root : Engine.Home
+            };
+        }
+
+        public ProcessStartInfo Run(params string[] args) {
+            if (!Linux) return Command(Mode == "builtin" ? Worker : Path.Combine(Root,Worker), args);
+            return Command("/usr/bin/env", new[]{"-u","INT2DDS_NETWORK_IP","-u","INT2DDS_NETWORK_INTERFACE",
+                "-u","INT2DDS_EXTERNAL_ADDRESS","INT2DDS_USE_LOOPBACK_INTERFACE=true",
+                "INT2DDS_FORCE_LOOPBACK_MULTICAST=true","INT2DDS_TRANSPORT="+args[1],"./"+Worker}
+                .Concat(args).ToArray());
+        }
+
+        void Cargo(IProgress<string> progress, Action<Process> running, params string[] args) {
+            var psi = Linux ? Command("/bin/sh", new[]{"-c",
+                "export PATH=\"$HOME/.cargo/bin:$PATH\"; export CARGO_NET_OFFLINE=false; exec cargo \"$@\"",
+                "cargo"}.Concat(args).ToArray()) : Command("cargo.exe",args);
+            psi.EnvironmentVariables["CARGO_NET_OFFLINE"]="false";
+            progress.Report(psi.FileName + " " + psi.Arguments);
+            using (var child = new Process {StartInfo=psi}) {
+                DataReceivedEventHandler output = (s,e) => { if(e.Data!=null) progress.Report(e.Data); };
+                child.OutputDataReceived += output;
+                child.ErrorDataReceived += output;
+                child.Start();
+                running(child);
+                try {
+                    child.BeginOutputReadLine();
+                    child.BeginErrorReadLine();
+                    child.WaitForExit();
+                    if (child.ExitCode != 0)
+                        throw new Exception("빌드 실패 · 기존 타입과 실행 파일을 유지합니다. 로그를 확인하세요.");
+                } finally { running(null); }
+            }
+        }
+
+        public void Build(IProgress<string> progress, Action<Process> running) {
+            CheckRoot();
+            if (Mode == "builtin") { Validate(); return; }
+            progress.Report(Label);
+            var relative = Output + "/typed-" + Slot;
+            var work = Path.Combine(LocalRoot,relative);
+            Directory.CreateDirectory(work);
+            File.WriteAllText(Path.Combine(work,"Packet.idl"),CompiledIdl());
+            progress.Report("1 / 2 · IDL에서 Rust 타입 생성 중");
+            Cargo(progress,running,"run","-p","int2dds-idl","--bin","int2dds-idl","--target-dir",Output,
+                  "--",relative+"/Packet.idl","--rust",relative+"/sample.rs");
+            var generated = File.ReadAllText(Path.Combine(work,"sample.rs"));
+            var types = Regex.Matches(generated,@"(?m)^pub struct ([a-zA-Z_][a-zA-Z_0-9]*)\s*\{");
+            if (types.Count != 1) throw new Exception("IDL 생성 결과에 구조체가 한 개 있어야 합니다.");
+            var entry = "mod sample;\nmod worker;\ntype Packet = sample::"+types[0].Groups[1].Value+
+                ";\nconst TYPE_NAME: &str = \""+TypeName+"\";\nfn main() { worker::run(); }\n";
+            File.WriteAllText(Path.Combine(work,"main.rs"),entry);
+            File.WriteAllText(Path.Combine(work,"worker.rs"),Snapshot.Resource("worker.rs"));
+            using (var staging = new Snapshot()) {
+                var dds = "../../../dds";
+                if (!File.ReadAllText(Path.Combine(LocalRoot,"dds/Cargo.toml")).Contains("packet-lab") ||
+                    !File.ReadAllText(Path.Combine(LocalRoot,"dds/src/lib.rs")).Contains("pub mod packet_lab")) {
+                    progress.Report("Packet Lab 어댑터를 소스 복사본에 적용하는 중…");
+                    var source = "source-" + Guid.NewGuid().ToString("N");
+                    staging.Create(LocalRoot,Path.Combine(LocalRoot,Output,source));
+                    dds = "../"+source+"/dds";
+                }
+                var name = "packet_lab_"+Slot;
+                var manifest = "[workspace]\n[package]\nname=\""+name+"\"\nversion=\"0.1.0\"\nedition=\"2021\"\n"+
+                    "[[bin]]\nname=\""+name+"\"\npath=\"main.rs\"\n[dependencies]\n"+
+                    "int2dds={path=\""+dds+"\",features=[\"packet-lab\"]}\n"+
+                    "serde_json=\"1\"\nlog=\"0.4\"\nspeedy=\"0.8\"\n[profile.dev]\nopt-level=1\n";
+                File.WriteAllText(Path.Combine(work,"Cargo.toml"),manifest);
+                var lockFile = Path.Combine(LocalRoot,"Cargo.lock");
+                if (File.Exists(lockFile)) File.Copy(lockFile,Path.Combine(work,"Cargo.lock"),true);
+                progress.Report("2 / 2 · "+TypeName+" 타입으로 Pub/Sub 컴파일 중");
+                Cargo(progress,running,"build","--manifest-path",relative+"/Cargo.toml","--target-dir",Output);
+                Validate();
+            }
+        }
+    }
+
+    sealed class Snapshot : IDisposable {
+        readonly Stack<string> files = new Stack<string>(), dirs = new Stack<string>();
+        public static string Resource(string name) {
+            using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(name)))
+                return reader.ReadToEnd();
+        }
+        void Write(string path, string content) {
+            if (!File.Exists(path)) files.Push(path);
+            File.WriteAllText(path,content);
+        }
+        void Copy(string from,string to) {
+            Directory.CreateDirectory(to);
+            dirs.Push(to);
+            foreach (var path in Directory.EnumerateFileSystemEntries(from)) {
+                var attr = File.GetAttributes(path);
+                if ((attr & FileAttributes.ReparsePoint) != 0) throw new Exception("링크된 경로는 지원하지 않습니다. "+path);
+                var dest = Path.Combine(to,Path.GetFileName(path));
+                if ((attr & FileAttributes.Directory) != 0) {
+                    if (Path.GetFileName(path)!="target" && Path.GetFileName(path)!=".git") Copy(path,dest);
+                } else {
+                    File.Copy(path,dest);
+                    files.Push(dest);
+                }
+            }
+        }
+        public void Create(string root,string work) {
+            Directory.CreateDirectory(work);
+            dirs.Push(work);
+            var workspace = File.ReadAllText(Path.Combine(root,"Cargo.toml"));
+            workspace = Regex.Replace(workspace,@"(?m)^(members|default-members)\s*=\s*\[[^\]]*\]",
+                "$1 = [\"dds\", \"derive\"]");
+            Write(Path.Combine(work,"Cargo.toml"), workspace);
+            var lockFile = Path.Combine(root,"Cargo.lock");
+            if (File.Exists(lockFile)) Write(Path.Combine(work,"Cargo.lock"),File.ReadAllText(lockFile));
+            foreach (var name in new[]{"dds","derive"}) Copy(Path.Combine(root,name),Path.Combine(work,name));
+            var dds = Path.Combine(work,"dds");
+            var manifest = Path.Combine(dds,"Cargo.toml");
+            var contents = File.ReadAllText(manifest);
+            if (!contents.Contains("packet-lab"))
+                Write(manifest,contents.Replace("[features]","[features]\npacket-lab = []"));
+            var lib = Path.Combine(dds,"src/lib.rs");
+            var bridge = Path.Combine(dds,"src/rtps/dcps_bridge/dcps_bridge.rs");
+            if (!File.ReadAllText(lib).Contains("pub mod packet_lab"))
+                File.AppendAllText(lib,"\n"+Resource("endpoint.rs"));
+            if (!File.ReadAllText(bridge).Contains("fn lab_transport("))
+                File.AppendAllText(bridge,"\nimpl DcpsBridge { pub(crate) fn lab_transport(&self) -> Arc<dyn TransportPlugin> { self.socket.transport() } }\n");
+            var listener = Path.Combine(dds,"src/rtps/task/user_traffic/user_unicast_listening_task.rs");
+            var code = File.ReadAllText(listener);
+            if (!code.Contains("RTPS RX "))
+                Write(listener,code.Replace("let mut message_receiver =",
+                    "log::info!(\"RTPS RX {} bytes\", bytes.len());\nlet mut message_receiver ="));
+        }
+        public void Dispose() {
+            foreach (var f in files) try { File.Delete(f); } catch (IOException) {}
+            foreach (var d in dirs) try { Directory.Delete(d); } catch (IOException) {}
+        }
+    }
+}
