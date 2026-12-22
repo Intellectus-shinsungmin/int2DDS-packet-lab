@@ -1,4 +1,4 @@
-param([string]$App,[string]$Output)
+param([string]$App,[string]$Output,[Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:TEMP ('PacketLab-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
@@ -66,12 +66,12 @@ New-LabTable Control 'Dialog_ CHAR(72) NOT NULL,Control CHAR(50) NOT NULL,Type C
 New-LabTable ControlEvent 'Dialog_ CHAR(72) NOT NULL,Control_ CHAR(50) NOT NULL,Event CHAR(50) NOT NULL,Argument CHAR(255) NOT NULL,Condition CHAR(255),Ordering SHORT' 'Dialog_,Control_,Event,Argument,Condition'
 New-LabTable TextStyle 'TextStyle CHAR(72) NOT NULL,FaceName CHAR(32) NOT NULL LOCALIZABLE,Size SHORT NOT NULL,Color LONG,StyleBits SHORT' TextStyle
 New-LabTable CustomAction 'Action CHAR(72) NOT NULL,Type SHORT NOT NULL,Source CHAR(72),Target CHAR(255)' Action
-$props = @{ProductName='int2DDS Packet Lab';Manufacturer='Intellectus Corp';ProductVersion='1.0.4';
-    ProductCode='{10B20ECC-6340-4167-BBB8-29F36B761E0E}';UpgradeCode='{82AB6647-715F-4531-B716-D97E7FE3CB28}';
+$props = @{ProductName='int2DDS Packet Lab';Manufacturer='Intellectus Corp';ProductVersion=$Version;
+    ProductCode=([guid]::NewGuid().ToString('B').ToUpperInvariant());UpgradeCode='{82AB6647-715F-4531-B716-D97E7FE3CB28}';
     ProductLanguage='1033';INSTALLLEVEL='1';ARPNOMODIFY='1';SecureCustomProperties='LAB_PREVIOUS';
     DefaultUIFont='LabFont';MsiLogging='voicewarmup'}
 foreach ($entry in $props.GetEnumerator()) { Add-LabRow Property @{Property=$entry.Key;Value=$entry.Value} }
-Add-LabRow Upgrade @{UpgradeCode=$props.UpgradeCode;VersionMax=$props.ProductVersion;Attributes=0;ActionProperty='LAB_PREVIOUS'}
+Add-LabRow Upgrade @{UpgradeCode=$props.UpgradeCode;VersionMax=$props.ProductVersion;Attributes=512;ActionProperty='LAB_PREVIOUS'}
 Add-LabRow TextStyle @{TextStyle='LabFont';FaceName='Segoe UI';Size=9}
 Add-LabRow CustomAction @{Action='LaunchLab';Type=210;Source='F0'}
 foreach ($name in 'Complete','Failed','Canceled') {

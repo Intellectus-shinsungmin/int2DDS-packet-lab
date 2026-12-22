@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory,ParameterSetName='Source')][string]$Int2DDSRoot,
     [Parameter(Mandatory,ParameterSetName='Prebuilt')][string]$WorkerPath,
+    [ValidateRange(0,65530)][int]$BuildNumber = 0,
     [string]$WebViewSdk
 )
 $ErrorActionPreference = 'Stop'
@@ -16,8 +17,15 @@ if (!$WebViewSdk) {
         Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 }
 if (!$WebViewSdk) { throw 'Specify the extracted WebView2 SDK with -WebViewSdk.' }
-$managed = Join-Path $WebViewSdk 'lib\net462'
-if (!(Test-Path $managed)) { $managed = $WebViewSdk }
+$managed = $null
+foreach ($dir in (Join-Path $WebViewSdk 'lib\net462'), (Join-Path $WebViewSdk 'lib\net45'), $WebViewSdk) {
+    if ((Test-Path -LiteralPath (Join-Path $dir 'Microsoft.Web.WebView2.Core.dll') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $dir 'Microsoft.Web.WebView2.WinForms.dll') -PathType Leaf)) {
+        $managed = $dir
+        break
+    }
+}
+if (!$managed) { throw "WebView2 Core and WinForms DLLs not found in lib\net462, lib\net45 or '$WebViewSdk'. Check -WebViewSdk." }
 $loader = Join-Path $WebViewSdk 'runtimes\win-x64\native\WebView2Loader.dll'
 if (!(Test-Path $loader)) { $loader = Join-Path $WebViewSdk 'WebView2Loader.dll' }
 Copy-Item -LiteralPath $loader -Destination $app -Force
@@ -43,10 +51,19 @@ foreach ($name in 'LICENSE','NOTICE','Third_Party_Licenses.md') {
 foreach ($name in 'index.html','style.css','app.js') {
     Copy-Item -LiteralPath (Join-Path "$PSScriptRoot\ui" $name) -Destination $ui -Force
 }
-$options = @('/target:winexe',"/win32manifest:$PSScriptRoot\app\PacketLab.manifest",
+[xml]$manifest = Get-Content -LiteralPath "$PSScriptRoot\app\PacketLab.manifest" -Raw
+$base = [version]$manifest.assembly.assemblyIdentity.version
+$version = [version]::new($base.Major, $base.Minor, ($base.Build + $BuildNumber), 0)
+$manifest.assembly.assemblyIdentity.version = $version.ToString()
+$manifest.Save("$work\PacketLab.manifest")
+@"
+[assembly: System.Reflection.AssemblyVersion("$version")]
+[assembly: System.Reflection.AssemblyFileVersion("$version")]
+"@ | Set-Content -LiteralPath "$work\Version.cs" -Encoding ascii
+$options = @('/target:winexe',"/win32manifest:$work\PacketLab.manifest",
     "/out:$app\PacketLab.exe", "/reference:$app\Microsoft.Web.WebView2.WinForms.dll",
-    "/reference:$app\Microsoft.Web.WebView2.Core.dll", "$PSScriptRoot\app\Desktop.cs")
+    "/reference:$app\Microsoft.Web.WebView2.Core.dll", "$PSScriptRoot\app\Desktop.cs", "$work\Version.cs")
 & $csc @options @common
 if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }
-& "$PSScriptRoot\packaging\installer.ps1" -App $app -Output "$dist\int2DDS-Packet-Lab-x64.msi"
+& "$PSScriptRoot\packaging\installer.ps1" -App $app -Version $version.ToString(3) -Output "$dist\int2DDS-Packet-Lab-x64.msi"
 Compress-Archive -LiteralPath $app,"$PSScriptRoot\README.md" -DestinationPath "$dist\int2DDS-Packet-Lab-portable.zip" -Force

@@ -1,0 +1,152 @@
+name: Release Packet Lab
+run-name: Packet Lab for int2DDS ${{ inputs.int2dds_version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      int2dds_version:
+        description: "int2DDS 릴리스 태그 (예: v1.0.1 또는 1.0.1)"
+        required: true
+        type: string
+      publish:
+        description: "GitHub Releases에 게시 (해제하면 빌드 결과만 보관)"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: windows-2022
+    timeout-minutes: 40
+    outputs:
+      dds_tag: ${{ steps.release.outputs.tag }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      dds_sha: ${{ steps.dds.outputs.commit }}
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - name: Check published int2DDS release
+        id: release
+        shell: pwsh
+        env:
+          REQUESTED: ${{ inputs.int2dds_version }}
+          GH_TOKEN: ${{ secrets.INT2DDS_READ_TOKEN || github.token }}
+        run: |
+          $tag = $env:REQUESTED.Trim()
+          if ($tag -cnotmatch '^v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$' -or $tag.Length -gt 64) {
+            throw 'Expected an int2DDS release version such as v1.0.1.'
+          }
+          if (!$tag.StartsWith('v')) { $tag = "v$tag" }
+          $release = gh api "repos/IntellectusCorp/int2DDS/releases/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $release.tag_name -cne $tag -or !$release.published_at -or $release.draft) {
+            throw "Cannot read published release $tag. Check the tag and int2DDS read access."
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "prerelease=$($release.prerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - name: Check out Packet Lab
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Check out int2DDS release
+        id: dds
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: IntellectusCorp/int2DDS
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          path: target/int2DDS
+          token: ${{ secrets.INT2DDS_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Build Windows x64 MSI and portable ZIP
+        id: package
+        shell: powershell
+        run: |
+          $sdk = "$PWD\target\WebView2"
+          $archive = "$sdk.zip"
+          $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2365.46/microsoft.web.webview2.1.0.2365.46.nupkg'
+          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '1B0146D842344B8462520FB38AD8EFF46E52031C19B955376C227BEC619FAEFD') {
+            throw 'WebView2 SDK checksum mismatch.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $sdk
+          rustup default stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Rust toolchain setup failed.' }
+          .\package.ps1 -Int2DDSRoot "$PWD\target\int2DDS" -WebViewSdk $sdk -BuildNumber $env:GITHUB_RUN_NUMBER
+          $dist = "$PWD\dist\packet-lab"
+          $version = [version](Get-Item "$dist\portable\PacketLab.exe").VersionInfo.FileVersion
+          "version=$($version.ToString(3))" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          if (!(Test-Path "$dist\int2DDS-Packet-Lab-x64.msi") -or !(Test-Path "$dist\int2DDS-Packet-Lab-portable.zip")) {
+            throw 'Missing Windows release package.'
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packet-lab-windows
+          path: |
+            dist/packet-lab/int2DDS-Packet-Lab-x64.msi
+            dist/packet-lab/int2DDS-Packet-Lab-portable.zip
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: packet-lab-windows
+          path: packages
+
+      - name: Publish verified Windows packages
+        shell: bash
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DDS_TAG: ${{ needs.build.outputs.dds_tag }}
+          DDS_SHA: ${{ needs.build.outputs.dds_sha }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          [[ "$DDS_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          [[ "$DDS_SHA" =~ ^[a-f0-9]{40}$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh repo view "$GH_REPO" --json visibility -q .visibility)" == PRIVATE ]]
+          tag="v$VERSION-int2dds-${DDS_TAG#v}"
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$existing"; then
+            echo "::error::Release tag $tag already exists. Start a new workflow run."
+            exit 1
+          fi
+          base="int2DDS-Packet-Lab-$VERSION-int2DDS-${DDS_TAG#v}"
+          msi="$base-x64.msi"
+          zip="$base-portable.zip"
+          mv int2DDS-Packet-Lab-x64.msi "$msi"
+          mv int2DDS-Packet-Lab-portable.zip "$zip"
+          test -s "$msi"
+          unzip -tq "$zip"
+          sha256sum "$msi" "$zip" > SHA256SUMS.txt
+          cat > notes.md <<EOF
+          Windows x64용 Packet Lab $VERSION에 [int2DDS $DDS_TAG](https://github.com/IntellectusCorp/int2DDS/releases/tag/$DDS_TAG) 기반 Pub/Sub을 포함했습니다.
+
+          - 설치하려면 MSI를 실행하세요. 설치 없이 사용하려면 ZIP을 풀고 portable/PacketLab.exe를 실행하세요.
+          - **빌드 설정 → 내장 실행 파일**을 선택하면 이 릴리스의 int2DDS를 사용합니다.
+          - Packet Lab 커밋 $GITHUB_SHA
+          - int2DDS 커밋 $DDS_SHA
+          EOF
+          flags=()
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
+          gh release create "$tag" "$msi" "$zip" SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "Packet Lab $VERSION (int2DDS ${DDS_TAG#v}) - Windows x64" \
+            --notes-file notes.md "${flags[@]}"
+          gh release view "$tag" --json url --jq '.url' >> "$GITHUB_STEP_SUMMARY"

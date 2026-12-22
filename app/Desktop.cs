@@ -10,9 +10,6 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
-[assembly: System.Reflection.AssemblyVersion("1.0.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.4.0")]
-
 namespace PacketLab {
     sealed class Desktop : Form {
         const string Page = "https://packet-lab.invalid/index.html";
@@ -30,7 +27,7 @@ namespace PacketLab {
         }
 
         Desktop() {
-            Text = "int2DDS Packet Lab 1.0.4";
+            Text = "int2DDS Packet Lab " + typeof(Desktop).Assembly.GetName().Version.ToString(3);
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;

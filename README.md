@@ -11,9 +11,9 @@ RTPS 메시지를 조립하고 실제 int2DDS Pub/Sub에서 수신 로그와 샘
 
 ## 설치
 
-업데이트할 때 열린 Packet Lab 창을 먼저 닫는다. 설치 완료 화면에서 **Open Packet Lab**을 누르면 실행된다. 창 제목의 버전이 **1.0.4**인지 확인한다. 설치 실패 또는 취소 화면에는 Windows Installer 로그 경로가 표시된다.
+업데이트할 때 열린 Packet Lab 창을 먼저 닫는다. 설치 완료 화면에서 **Open Packet Lab**을 누르면 실행된다. 창 제목의 버전과 릴리스에 표시된 Packet Lab 버전이 일치하는지 확인한다. 설치 실패 또는 취소 화면에는 Windows Installer 로그 경로가 표시된다.
 
-Windows x64용 오프라인 앱이다. `dist/packet-lab/int2DDS-Packet-Lab-x64.msi`를 설치하고 시작 메뉴에서 **int2DDS Packet Lab**을 실행한다. 설치 없이 실행하려면 `portable` 폴더 전체를 Windows 로컬 드라이브에 복사한 뒤 `PacketLab.exe`를 연다. Windows의 .NET Framework 4.8, WebView2 런타임, Visual C++ x64 런타임이 필요하다. 내장 버전에는 int2DDS 실행 파일이 포함되어 있다. 웹 서버, 인터넷 연결, Python, Rust는 필요하지 않다.
+Windows x64용 오프라인 앱이다. [Releases](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/releases)에서 MSI를 내려받아 설치하고 시작 메뉴에서 **int2DDS Packet Lab**을 실행한다. 설치 없이 실행하려면 Portable ZIP 전체를 Windows 로컬 드라이브에 풀고 `portable` 폴더에서 `PacketLab.exe`를 연다. Windows의 .NET Framework 4.8, WebView2 런타임, Visual C++ x64 런타임이 필요하다. 내장 버전에는 int2DDS 실행 파일이 포함되어 있다. 웹 서버, 인터넷 연결, Python, Rust는 필요하지 않다.
 
 ## 빌드 설정
 
@@ -61,6 +61,22 @@ struct Telemetry {
 - 길이를 비우면 본문 크기를 넣는다. 임의의 서브메시지는 RAW로 추가한다. 전체 HEX 모드에서는 미리보기 시점의 바이트를 그대로 편집하며 자동 정렬이나 SN 증가가 적용되지 않는다. 최대 크기는 60,000바이트다.
 - Pub의 DataWriter는 매칭에 사용한다. 직접 구성한 RTPS 바이트는 Pub의 int2DDS 전송 플러그인으로 Sub의 로컬 유니캐스트 포트에 보낸다. 일반 DataWriter의 히스토리나 재전송 절차는 사용하지 않는다. TCP의 프레이밍은 플러그인이 처리한다.
 - 앱은 자식 프로세스와 표준 입출력으로 통신한다. 패킷 목적지는 IPv4 루프백을 사용한다. DDS 리스너의 바인딩은 int2DDS 설정을 따른다. UDP 탐색 포트는 `7410 + 250 × domain`과 그 값에 2를 더한 값이며 각 사용자 포트는 탐색 포트보다 1 크다. TCP는 같은 두 탐색 포트를 사용한다. 포트가 사용 중이면 다른 도메인을 선택한다.
+
+## GitHub Actions에서 Windows 릴리스 만들기
+
+1. [int2DDS Releases](https://github.com/IntellectusCorp/int2DDS/releases)에서 배포할 태그를 고른다.
+2. [Actions → Release Packet Lab](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/actions/workflows/release.yml)에서 **Run workflow**를 누르고 `main`을 선택한다.
+3. **int2DDS 릴리스 태그**에 `v1.0.1` 또는 `1.0.1`처럼 입력한다. **GitHub Releases에 게시**를 선택한 채 실행하면 [Releases](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/releases)에 Windows x64 MSI, Portable ZIP, `SHA256SUMS.txt`가 올라간다. 체크를 해제하면 빌드만 하고 Actions 실행 화면에서 결과를 7일간 보관한다.
+
+저장소 루트에서 GitHub CLI로도 실행할 수 있다.
+
+```powershell
+gh workflow run release.yml --ref main -f int2dds_version=v1.0.1 -f publish=true
+```
+
+비공개 Packet Lab 저장소의 `main`에서만 실행한다. int2DDS의 게시된 릴리스만 선택할 수 있다. 사전 릴리스를 지정하면 Packet Lab도 사전 릴리스로 배포한다. int2DDS가 비공개라면 **Settings → Secrets and variables → Actions**에 해당 소스 저장소의 **Contents 읽기** 권한만 가진 토큰을 `INT2DDS_READ_TOKEN`으로 등록한다. Packet Lab 게시에는 워크플로의 `GITHUB_TOKEN`을 사용한다.
+
+Packet Lab 버전은 앱 매니페스트의 기본 버전 `1.0.4`에 워크플로 실행 번호를 더한다. 예를 들어 실행 번호 1에서 int2DDS `v1.0.1`을 선택하면 태그는 `v1.0.5-int2dds-1.0.1`이다. 실패하거나 빌드만 한 실행도 번호를 사용한다. 이미 게시한 태그는 덮어쓰지 않는다. 같은 int2DDS 버전으로 다시 배포하려면 **Run workflow**로 새 실행을 시작한다. 릴리스 설명에는 두 저장소의 커밋이 기록된다.
 
 ## Windows 패키지 만들기
 
