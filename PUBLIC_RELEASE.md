@@ -1,24 +1,33 @@
-# 첫 공개 릴리스 준비
+# Windows 릴리스 검증
 
-회사 소유 코드의 공개 승인은 저장소 담당자가 확인했다. 비공개판의 마지막 버전은 Packet Lab 1.0.7이다. 공개판은 Packet Lab 1.0.0부터 시작하며 내장 int2DDS 태그는 독립적으로 선택한다.
+## 배포 전
 
-## 비공개 상태에서 확인한 내용
+1. [앱 매니페스트](app/PacketLab.manifest)의 `assemblyIdentity` 버전 앞 세 자리와 배포할 int2DDS 태그를 확인한다. Packet Lab 1.0.0과 int2DDS v1.0.1 조합의 릴리스 태그는 `v1.0.0-int2dds-1.0.1`이다. 두 버전은 독립적으로 관리한다.
+2. [구성 요소별 고지](THIRD_PARTY_NOTICES.md)의 버전과 [라이선스 원문](licenses/)이 배포 대상과 맞는지 확인한다. Rust 워커의 의존성 고지는 패키징 중에 생성한다.
+3. [Release Packet Lab](.github/workflows/release.yml)을 `main`에서 실행한다. 게시 전에 설치를 확인하려면 **GitHub Releases에 게시**를 해제하고 빌드 결과를 내려받는다. 실행 중에는 저장소 공개 범위를 변경하지 않는다.
 
-- 검토 기준은 Packet Lab 커밋 `66b4477`이다. 당시 공개 예정인 Git 이력과 로컬 백업을 포함한 6개 커밋, Actions 실행 2건의 로그를 대상으로 토큰, 개인 키, 자격 증명이 들어간 URL 등의 패턴을 검사했다. 일치하는 비밀값은 발견되지 않았다. 패턴 검색이 모든 민감 정보를 찾아내지는 않는다.
-- 과거 README의 개인 경로 예시와 커밋 작성자의 회사 이메일은 Git 이력을 보존하면 열람할 수 있다. 현재 README의 예시는 일반 경로를 사용한다.
-- 기존 1.0.6 ZIP과 1.0.7 MSI·ZIP에는 WebView2 및 Rust 고지 누락이 있었다. 로컬에서 만든 1.0.7의 일부 바이너리에는 개발 PC 경로도 포함되어 있다. 공개판은 정리한 소스로 GitHub 호스팅 러너에서 새로 빌드한다.
-- [GitHub 공개 전환 시 노출 범위](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)를 확인한다. Actions 작업 로그와 공개 가능한 아티팩트도 검토 대상이다.
+## Windows x64 확인
 
-## 공개 전환 시점에만 실행
+- MSI를 설치한 뒤 시작 메뉴에서 앱을 연다. Portable ZIP은 전체를 풀고 `portable/PacketLab.exe`를 실행한다. 두 앱의 상단 버전과 **빌드 설정**의 내장 int2DDS 버전을 각각 확인한다.
+- 내장 int2DDS, Cyclone DDS, Fast DDS에서 기본 HelloWorld 샘플을 보내고 UDP와 TCP에서 Sub 수신 로그를 확인한다.
+- 설치 폴더와 ZIP의 `portable` 폴더에서 `THIRD_PARTY_NOTICES.md`, `DDS-LICENSES.txt`, `WebView2-LICENSE.txt`, `WebView2-NOTICE.txt`, `LICENSE-THIRD-PARTY.md`를 확인한다.
 
-1. 비공개 저장소에서 진행 중인 배포를 확인한다. 최신 변경 이후의 소스, Git 이력, 태그, 릴리스 설명과 첨부 파일, Actions 로그와 아티팩트, 이슈 및 PR을 다시 점검한다. 보관할 기존 파일과 태그별 커밋을 별도로 백업한다.
-2. 공개 전환 시 `app/PacketLab.manifest`의 `assemblyIdentity` 버전을 `1.0.7.0`에서 `1.0.0.0`으로 변경하고 커밋한 뒤 main에 반영한다. 기존 MSI 제품군을 유지한다.
-3. 저장소가 아직 비공개일 때 **GitHub Releases에 게시**를 해제하고 빌드한다. ZIP과 MSI의 고지 파일, 실행 파일 버전과 새 설치를 검증한다.
-4. 공개 전환 직전에 GitHub Releases에서 기존 비공개판을 정리한다. 점검 당시 릴리스는 1.0.6과 1.0.7이었다. 태그는 별도로 확인한다. 아래 네 개의 기존 Packet Lab 태그만 삭제 대상으로 확인했으며, 커밋 이력과 int2DDS 원본 저장소의 태그는 유지한다.
-   - `v1.0.4-int2dds-1.0.1`
-   - `v1.0.5-int2dds-1.0.1`
-   - `v1.0.6-int2dds-1.0.1`
-   - `v1.0.7-int2dds-1.0.1`
-5. 기존 비공개 빌드의 Actions 아티팩트가 만료되었는지 확인하고 남은 복사본을 정리한다. 노출하면 안 되는 실행 기록을 정리하고 불필요한 `INT2DDS_READ_TOKEN`을 제거한다. GitHub 저장소의 공개 범위를 전환한 뒤 **Release Packet Lab**을 main에서 실행한다. 첫 공개 빌드에 int2DDS v1.0.1을 선택하면 태그는 `v1.0.0-int2dds-1.0.1`이다. 공개 릴리스의 다운로드와 SHA-256, Latest 표시를 확인한다.
+## 게시 후
 
-이 절차에서 저장소 공개 범위 변경, 기존 태그·릴리스 삭제, 커밋 및 게시 작업은 각각 별도로 수행한다. 일반 릴리스 워크플로는 기존 릴리스나 태그를 삭제하지 않는다.
+릴리스 태그가 빌드한 커밋을 가리키는지 확인한다. 배포된 MSI, Portable ZIP과 `SHA256SUMS.txt`를 같은 폴더에 내려받고 PowerShell에서 다음 명령을 실행한다.
+
+```powershell
+$entries = @(Get-Content -LiteralPath .\SHA256SUMS.txt)
+if ($entries.Count -ne 2) { throw 'Expected two release files.' }
+foreach ($entry in $entries) {
+    if ($entry -notmatch '^([0-9a-f]{64})  (int2DDS-Packet-Lab-[\w.+-]+\.(?:msi|zip))$') {
+        throw "Invalid checksum entry $entry"
+    }
+    $expected = $Matches[1]
+    $name = $Matches[2]
+    if ((Get-FileHash -LiteralPath $name -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
+        throw "SHA-256 mismatch for $name"
+    }
+    Write-Output "OK $name"
+}
+```

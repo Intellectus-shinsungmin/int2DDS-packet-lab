@@ -138,13 +138,13 @@ struct Telemetry {
 gh workflow run release.yml --ref main -f int2dds_version=v1.0.1 -f publish=true
 ```
 
-공개·비공개 모두 `main`에서 수동으로 실행한다. 공개 저장소에서는 공개된 int2DDS 릴리스와 기본 `GITHUB_TOKEN`만 사용한다. 비공개 저장소에서 비공개 int2DDS가 필요할 때만 **Contents 읽기** 권한의 `INT2DDS_READ_TOKEN`을 등록한다. 일반 릴리스와 사전 릴리스를 구분하며 빌드 도중 저장소 공개 상태가 바뀌면 게시를 중단한다. 첫 공개 전에는 [공개 전환 절차](PUBLIC_RELEASE.md)를 따른다.
+공개·비공개 모두 `main`에서 수동으로 실행한다. 공개 저장소에서는 공개된 int2DDS 릴리스와 기본 `GITHUB_TOKEN`만 사용한다. 비공개 저장소에서 비공개 int2DDS가 필요할 때만 **Contents 읽기** 권한의 `INT2DDS_READ_TOKEN`을 등록한다. 일반 릴리스와 사전 릴리스를 구분하며 빌드 도중 저장소 공개 상태가 바뀌면 게시를 중단한다. 배포 전후에는 [릴리스 검증 절차](PUBLIC_RELEASE.md)를 따른다.
 
 Packet Lab 배포 버전은 앱 매니페스트의 앞 세 자리다. GitHub Actions 실행 번호는 파일 버전의 네 번째 자리에만 반영한다. 예를 들어 Packet Lab `1.0.0`에서 int2DDS `v1.0.1`을 선택하면 태그는 `v1.0.0-int2dds-1.0.1`이다. 이미 게시한 태그는 덮어쓰지 않는다. 같은 int2DDS 릴리스를 새 버전으로 게시하려면 앱 매니페스트의 버전을 먼저 올린다. 릴리스 설명에는 두 저장소의 커밋이 기록된다.
 
 ### 네이티브 DDS 빌드 캐시
 
-- 첫 실행은 Cyclone DDS, Fast DDS, Fast CDR과 의존성을 컴파일한다. SDK 설치가 끝나면 헤더, 라이브러리, IDL 컴파일러와 라이선스를 GitHub Actions 캐시에 저장한다. 화면과 `target/native`의 로그 파일에 Ninja 진행률과 소요 시간이 표시된다.
+- 첫 실행은 Cyclone DDS, Fast DDS, Fast CDR과 의존성을 컴파일한다. SDK 설치가 끝나면 헤더, 라이브러리, IDL 컴파일러를 GitHub Actions 캐시에 저장한다. 라이선스 고지는 패키징할 때 현재 소스와 SDK에서 수집한다. 화면과 `target/native`의 로그 파일에 Ninja 진행률과 소요 시간이 표시된다.
 - 다음 실행은 Windows 러너와 MSVC 도구 버전, 네이티브 빌드 스크립트, CMake 설정 및 파일 목록이 일치하면 SDK를 복원하고 파일별 SHA-256을 대조한다. SDK 캐시가 없거나 검증에 실패하면 다시 빌드한다. 손상된 기존 캐시가 반복해서 복원되면 **Actions → Caches**에서 해당 `dds-sdk-v1-` 항목만 삭제한다.
 - int2DDS 릴리스 태그, UI 또는 Pub/Sub 소스만 변경해도 SDK는 재사용한다. int2DDS와 두 네이티브 Pub/Sub 실행 파일은 매번 현재 소스로 빌드한다. 캐시 저장은 게시 여부와 무관하므로 **GitHub Releases에 게시**를 해제하고 두 번 실행해 캐시 동작을 확인할 수 있다.
 - 라이브러리 컴파일은 러너 논리 CPU 수를 따르며 최대 8개, Pub/Sub 컴파일은 최대 4개까지 병렬로 실행한다. Windows 작업 제한 시간은 60분이다.
