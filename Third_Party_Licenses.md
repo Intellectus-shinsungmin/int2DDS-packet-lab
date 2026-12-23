@@ -1,50 +1,11 @@
-# Third-Party Licenses
+# Third-party license packaging
 
-This document describes how **int2DDS** handles the licenses of the third-party
-components it depends on. int2DDS itself is licensed under the Apache License 2.0
-(see `LICENSE` and `NOTICE`).
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the component inventory. The root Apache license covers Packet Lab's own code. Each dependency retains its own terms.
 
-## 1. Source distributions
+## Release inputs
 
-The source repository and the source packages built from it (the `int2dds`,
-`int2dds-derive`, `int2dds-idl` and `int2dds-rpc` crates on crates.io, and the
-Python sdist) bundle no third-party code. Rust dependencies are declared in the
-`Cargo.toml` files and fetched from crates.io by the consumer's own build.
-
-## 2. Binary distributions
-
-The binary artifacts published with each release statically link third-party
-Rust crates:
-
-- the native archives (`int2dds-<version>-<platform>.tar.gz` / `.zip`),
-- the Python wheels,
-- the Java JAR,
-- the C# NuGet package,
-- the ROS 2 vendor tarball (`int2dds-ffi-<version>-linux.tar.gz`).
-
-Each of these ships `LICENSE-THIRD-PARTY.md` next to `LICENSE` and `NOTICE`. The
-file is generated at release time by
-[cargo-about](https://github.com/EmbarkStudios/cargo-about) from `about.toml` and
-`about.hbs` in this repository. It lists every crate in the dependency graph of
-the binaries together with the full text of its license, including the copyright
-notices that the MIT, ISC, BSD and Unicode licenses require to accompany binary
-copies. Procedural-macro crates run only at build time but are listed as well. A
-crate that ships no license file is represented by the standard text of its
-declared license.
-
-`Int2Dds-<version>-dotnet-libs.zip` contains managed assemblies only and carries
-the same three files for consistency.
-
-## 3. License policy
-
-- A dependency may only be used under one of the licenses listed in `accepted`
-  in `about.toml`. `cargo about generate --fail` runs in the pull request CI and
-  in the release workflow, so a dependency that introduces any other license
-  fails the build.
-- Where a crate offers a choice of licenses (for example `MIT OR Apache-2.0`),
-  the first match in the order of `accepted` is used. Apache-2.0 comes first.
-- None of the crates in the binaries' dependency graph ships an Apache `NOTICE`
-  file, so there is nothing to pass on under section 4(d) of the license.
-  cargo-about collects license texts only, so the pull request CI also fails
-  when such a crate starts shipping a `NOTICE` file; its contents then have to
-  be carried into `LICENSE-THIRD-PARTY.md`.
+- Native versions and source archive digests are pinned in `native/sdk.ps1`. When changing a dependency, update the corresponding upstream texts under `licenses/` and the inventory. OptionParser's notice comes from the license block in optionparser.h. Packaging assembles DDS-LICENSES.txt from these texts independently of the compiled SDK cache.
+- The repository includes the WebView2 1.0.2365.46 license and notice for reference. The installer and ZIP use the exact LICENSE.txt and NOTICE.txt from the selected WebView2 SDK.
+- The Windows source packaging path runs cargo-about with `--locked --fail` on the generated worker Cargo.toml before the temporary int2DDS source tree is released. See `packaging/about.toml` and `packaging/about.hbs` for the target, license selection and template. The report includes build dependencies and procedural macros, and may include standard license text where the crate omits a license file. Review upstream notices when adding or updating dependencies.
+- Packaging records the SHA-256 of packet_lab.exe in LICENSE-THIRD-PARTY.md. Keep that report with the worker for prebuilt packaging. The digest checks the pairing, not the provenance of an untrusted file. A user compiling a custom local worker must regenerate notices for that worker before redistribution.
+- `packaging/payload.ps1` is the shared file list for both MSI and ZIP. The release workflow checks the notices and worker digest before publication.

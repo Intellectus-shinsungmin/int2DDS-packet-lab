@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Source')][string]$Int2DDSRoot,
     [Parameter(Mandatory,ParameterSetName='Prebuilt')][string]$WorkerPath,
     [Parameter(ParameterSetName='Prebuilt')][string]$Int2DDSVersion,
+    [Parameter(ParameterSetName='Prebuilt')][string]$WorkerLicenses,
     [ValidateRange(1,65529)][int]$BuildNumber = 1,
     [string]$NativeBuildRoot = (Join-Path $PSScriptRoot 'target\native'),
     [switch]$UseCachedNativeSdk,
@@ -39,7 +40,9 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $common = @('/nologo','/platform:x64','/optimize+','/codepage:65001','/reference:System.Web.Extensions.dll',
     "/resource:$PSScriptRoot\rust\endpoint.rs,endpoint.rs","/resource:$PSScriptRoot\rust\worker.rs,worker.rs",
     "$PSScriptRoot\app\Engine.cs","$PSScriptRoot\app\BuildTarget.cs")
+$rustNotices = Join-Path $app 'LICENSE-THIRD-PARTY.md'
 if ($PSCmdlet.ParameterSetName -eq 'Source') {
+    $about = & "$PSScriptRoot\packaging\cargo-about.ps1" -Directory $work
     $workerTimer = [Diagnostics.Stopwatch]::StartNew()
     Write-Host 'Building int2DDS worker'
     $metadata = cargo metadata --manifest-path (Join-Path $Int2DDSRoot 'Cargo.toml') --no-deps --format-version 1
@@ -49,20 +52,28 @@ if ($PSCmdlet.ParameterSetName -eq 'Source') {
     $Int2DDSVersion = $dds[0].version
     & $csc /target:exe "/out:$work\BuildWorker.exe" @common "$PSScriptRoot\packaging\BuildWorker.cs"
     if ($LASTEXITCODE) { throw 'Worker builder compilation failed.' }
-    & "$work\BuildWorker.exe" (Get-Item -LiteralPath $Int2DDSRoot).FullName "$app\packet_lab.exe"
+    & "$work\BuildWorker.exe" (Get-Item -LiteralPath $Int2DDSRoot).FullName "$app\packet_lab.exe" $about "$PSScriptRoot\packaging" $rustNotices
     if ($LASTEXITCODE) { throw 'Worker build failed.' }
+    $workerHash = (Get-FileHash "$app\packet_lab.exe").Hash
+    Add-Content -LiteralPath $rustNotices -Encoding UTF8 -Value ("Worker SHA-256: " + $workerHash)
     Write-Host "int2DDS worker built in $([int]$workerTimer.Elapsed.TotalSeconds)s"
 } else {
+    if (!$WorkerLicenses) { $WorkerLicenses = Join-Path (Get-Item -LiteralPath $WorkerPath).DirectoryName 'LICENSE-THIRD-PARTY.md' }
     Copy-Item -LiteralPath $WorkerPath -Destination "$app\packet_lab.exe" -Force
+    Copy-Item -LiteralPath $WorkerLicenses -Destination $rustNotices -Force
+}
+$workerHash = (Get-FileHash "$app\packet_lab.exe").Hash
+$report = Get-Content -LiteralPath $rustNotices -Raw -Encoding UTF8
+if (!$report -or $report -notmatch "(?m)^Worker SHA-256: $workerHash\r?$" -or
+    $report -notmatch '(?m)^- int2dds ' -or $report -notmatch '(?m)^- serde_json ' -or $report -notmatch '(?m)^- speedy ') {
+    throw 'Missing or mismatched worker license report. Build from source or provide the matching -WorkerLicenses file.'
 }
 if ($Int2DDSVersion -and $Int2DDSVersion -cnotmatch '\Av?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\z') {
     throw 'Invalid int2DDS version.'
 }
 $Int2DDSVersion = $Int2DDSVersion -creplace '^v',''
 Copy-Item -LiteralPath "$PSScriptRoot\app\PacketLab.exe.config" -Destination $app -Force
-foreach ($name in 'LICENSE','NOTICE','Third_Party_Licenses.md') {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $app -Force
-}
+& "$PSScriptRoot\packaging\notices.ps1" -App $app -WebViewSdk $WebViewSdk
 foreach ($name in 'index.html','style.css','rtps.js','app.js') {
     Copy-Item -LiteralPath (Join-Path "$PSScriptRoot\ui" $name) -Destination $ui -Force
 }
@@ -90,4 +101,14 @@ if ($LASTEXITCODE) { throw 'Native DDS worker build failed.' }
 Write-Host 'Packaging Windows MSI'
 & "$PSScriptRoot\packaging\installer.ps1" -App $app -Version $version.ToString(3) -Output "$dist\int2DDS-Packet-Lab-x64.msi"
 Write-Host 'Packaging portable ZIP'
-Compress-Archive -LiteralPath $app,"$PSScriptRoot\README.md" -DestinationPath "$dist\int2DDS-Packet-Lab-portable.zip" -Force
+Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
+$zipFile = [IO.File]::Open("$dist\int2DDS-Packet-Lab-portable.zip",[IO.FileMode]::Create)
+try {
+    $zip = [IO.Compression.ZipArchive]::new($zipFile,[IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($name in (& "$PSScriptRoot\packaging\payload.ps1")) {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $app $name),"portable/" + $name.Replace('\','/'))
+        }
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$PSScriptRoot\README.md",'README.md')
+    } finally { $zip.Dispose() }
+} finally { $zipFile.Dispose() }

@@ -2,11 +2,7 @@ param([string]$App,[string]$Output,[Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:TEMP ('PacketLab-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
-$payload = @('PacketLab.exe','packet_lab.exe','Microsoft.Web.WebView2.Core.dll',
-    'Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','LICENSE','NOTICE',
-    'Third_Party_Licenses.md','ui\index.html','ui\style.css','ui\app.js','PacketLab.exe.config')
-$payload += & "$PSScriptRoot\..\native\files.ps1"
-$payload += 'ui\rtps.js'
+$payload = & "$PSScriptRoot\payload.ps1"
 $ddf = @('.OPTION EXPLICIT','.Set CabinetNameTemplate=lab.cab','.Set DiskDirectoryTemplate=.',
     '.Set Cabinet=on','.Set Compress=on','.Set CompressionType=MSZIP','.Set MaxDiskSize=0')
 for ($i=0;$i -lt $payload.Count;$i++) {

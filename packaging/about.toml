@@ -1,0 +1,4 @@
+accepted = ["Apache-2.0", "MIT", "Unicode-3.0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unlicense"]
+targets = ["x86_64-pc-windows-msvc"]
+ignore-dev-dependencies = true
+workarounds = ["ring"]

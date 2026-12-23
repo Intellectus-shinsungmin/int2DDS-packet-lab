@@ -51,23 +51,3 @@ Build-NativeLibrary cdr 'Fast CDR' @('-DBUILD_SHARED_LIBS=ON')
 Build-NativeLibrary cy 'Cyclone DDS' @('-DBUILD_SHARED_LIBS=ON','-DBUILD_IDLC=ON','-DBUILD_DDSPERF=OFF','-DENABLE_TCP=ON','-DENABLE_SSL=OFF','-DENABLE_SECURITY=OFF','-DENABLE_ICEORYX=OFF','-DENABLE_ICEORYX2=OFF','-DINSTALL_PDB=OFF')
 $env:_CL_='/utf-8 /bigobj /WX-'
 Build-NativeLibrary fd 'Fast DDS' @('-DBUILD_SHARED_LIBS=ON','-DTHIRDPARTY_Asio=FORCE','-DTHIRDPARTY_TinyXML2=FORCE','-DTHIRDPARTY_UPDATE=OFF','-DNO_TLS=ON','-DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON','-DSECURITY=OFF','-DCOMPILE_TOOLS=OFF','-DSQLITE3_SUPPORT=OFF','-DFASTDDS_STATISTICS=OFF','-DLOG_NO_INFO=OFF')
-
-$notices = @('Packet Lab - Windows DDS components')
-foreach ($source in $sources.Values) {
-    $notices += 'https://github.com/' + ($source[0] -replace '/([^/]+)$','/tree/$1')
-}
-$notices += @(
-    'Asio - Copyright (c) 2003-2024 Christopher M. Kohlhoff'
-    'taocpp/PEGTL - Copyright (c) 2014-2022 Dr. Colin Hirsch and Daniel Frey (Boost Software License 1.0)'
-    'TinyXML-2 - Original code by Lee Thomason (www.grinninglizard.com)'
-)
-foreach ($file in 'cy/LICENSE','cy/NOTICE.md','fd/LICENSE','cdr/LICENSE','mem/LICENSE',
-        'fd/thirdparty/asio/asio/LICENSE_1_0.txt','fd/thirdparty/boost/LICENSE.TXT',
-        'fd/thirdparty/filewatch/LICENSE','fd/thirdparty/tinyxml2/LICENSE.txt') {
-    $notices += "----- $file -----"
-    $notices += Get-Content -LiteralPath $file -Raw -Encoding UTF8
-}
-$notices += 'nlohmann/json'
-$notices += (Get-Content 'fd/thirdparty/filewatch/LICENSE' -Raw).Replace('Copyright (c) 2017 Thomas Monkman','Copyright (c) 2013-2023 Niels Lohmann')
-$notices += (Get-Content 'fd/thirdparty/optionparser/optionparser/optionparser.h' -TotalCount 28)
-$notices | Set-Content 'sdk/bin/DDS-LICENSES.txt' -Encoding UTF8

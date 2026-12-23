@@ -1,0 +1,20 @@
+# Packet Lab Windows x64 worker licenses
+
+This report covers the locked Cargo graph of packet_lab.exe, including build tools and procedural macros. Some packages offer multiple licenses. The list below reflects the selection in packaging/about.toml.
+
+{{#each overview}}
+- {{{name}}} ({{count}} packages)
+{{/each}}
+
+{{#each licenses}}
+## {{{name}}}
+
+{{#each used_by}}
+- {{crate.name}} {{crate.version}}{{#if crate.repository}} ({{crate.repository}}){{/if}}
+{{/each}}
+
+```text
+{{{text}}}
+```
+
+{{/each}}

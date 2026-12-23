@@ -287,7 +287,7 @@ namespace PacketLab {
             }
         }
 
-        public void Build(IProgress<string> progress, Action<Process> running) {
+        public void Build(IProgress<string> progress, Action<Process> running, Action<string> collectLicenses = null) {
             CheckRoot();
             if (Builtin) { Validate(); return; }
             progress.Report(Label);
@@ -317,7 +317,7 @@ namespace PacketLab {
                     dds = "../"+source+"/dds";
                 }
                 var name = "packet_lab_"+Slot;
-                var manifest = "[workspace]\n[package]\nname=\""+name+"\"\nversion=\"0.1.0\"\nedition=\"2021\"\n"+
+                var manifest = "[workspace]\n[package]\nname=\""+name+"\"\nversion=\"0.1.0\"\nedition=\"2021\"\nlicense=\"Apache-2.0\"\n"+
                     "[[bin]]\nname=\""+name+"\"\npath=\"main.rs\"\n[dependencies]\n"+
                     "int2dds={path=\""+dds+"\",features=[\"packet-lab\"]}\n"+
                     "serde_json=\"1\"\nlog=\"0.4\"\nspeedy=\"0.8\"\n[profile.dev]\nopt-level=1\n";
@@ -326,6 +326,7 @@ namespace PacketLab {
                 if (File.Exists(lockFile)) File.Copy(lockFile,Path.Combine(work,"Cargo.lock"),true);
                 progress.Report("2 / 2 · "+TypeName+" 타입으로 Pub/Sub 컴파일 중");
                 Cargo(progress,running,"build","--manifest-path",relative+"/Cargo.toml","--target-dir",Output);
+                if (collectLicenses!=null) collectLicenses(Path.Combine(work,"Cargo.toml"));
             }
             if (!Packaging) File.WriteAllText(marker,Stamp+"\n"+CompiledIdl());
             Validate();

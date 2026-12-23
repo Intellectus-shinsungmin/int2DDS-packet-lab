@@ -1,3 +1,8 @@
+int2DDS Packet Lab
+Packet Lab includes a modified int2DDS worker with a transport adapter,
+generated type and receive logging. For component licenses and notices,
+see THIRD_PARTY_NOTICES.md and the accompanying license files.
+
 int2DDS - Real-Time DDS Middleware Core
 Copyright (c) 2025 Intellectus Corp.
 

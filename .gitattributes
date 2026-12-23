@@ -3,3 +3,4 @@
 *.dll binary
 *.msi binary
 *.zip binary
+licenses/** -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

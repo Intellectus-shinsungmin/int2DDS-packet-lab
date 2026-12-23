@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && github.event.repository.private
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-2022
     timeout-minutes: 60
     outputs:
@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         env:
           REQUESTED: ${{ inputs.int2dds_version }}
-          GH_TOKEN: ${{ secrets.INT2DDS_READ_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.event.repository.private && secrets.INT2DDS_READ_TOKEN || github.token }}
         run: |
           $tag = $env:REQUESTED.Trim()
           if ($tag -cnotmatch '^v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$' -or $tag.Length -gt 64) {
@@ -59,7 +59,7 @@ jobs:
           repository: IntellectusCorp/int2DDS
           ref: refs/tags/${{ steps.release.outputs.tag }}
           path: target/int2DDS
-          token: ${{ secrets.INT2DDS_READ_TOKEN || github.token }}
+          token: ${{ github.event.repository.private && secrets.INT2DDS_READ_TOKEN || github.token }}
           persist-credentials: false
 
       - name: Test RTPS encoding
@@ -138,7 +138,7 @@ jobs:
           overwrite: true
 
   publish:
-    if: inputs.publish
+    if: inputs.publish && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -159,12 +159,18 @@ jobs:
           DDS_TAG: ${{ needs.build.outputs.dds_tag }}
           DDS_SHA: ${{ needs.build.outputs.dds_sha }}
           VERSION: ${{ needs.build.outputs.version }}
+          PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
           set -euo pipefail
           [[ "$DDS_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
           [[ "$DDS_SHA" =~ ^[a-f0-9]{40}$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$(gh repo view "$GH_REPO" --json visibility -q .visibility)" == PRIVATE ]]
+          visibility=$(gh repo view "$GH_REPO" --json visibility -q .visibility)
+          if [[ "$PRIVATE_REPOSITORY" == true ]]; then
+            [[ "$visibility" == PRIVATE ]]
+          else
+            [[ "$visibility" == PUBLIC ]]
+          fi
           tag="v$VERSION-int2dds-${DDS_TAG#v}"
           existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
           if grep -Fxq "refs/tags/$tag" <<< "$existing"; then
@@ -178,12 +184,19 @@ jobs:
           mv int2DDS-Packet-Lab-portable.zip "$zip"
           test -s "$msi"
           unzip -tq "$zip"
+          for notice in LICENSE NOTICE DDS-LICENSES.txt THIRD_PARTY_NOTICES.md WebView2-LICENSE.txt WebView2-NOTICE.txt LICENSE-THIRD-PARTY.md; do
+            unzip -p "$zip" "portable/$notice" > "$notice"
+            test -s "$notice"
+          done
+          worker_hash=$(unzip -p "$zip" portable/packet_lab.exe | sha256sum | cut -d' ' -f1)
+          grep -Fiq "Worker SHA-256: $worker_hash" LICENSE-THIRD-PARTY.md
           sha256sum "$msi" "$zip" > SHA256SUMS.txt
           cat > notes.md <<EOF
           Windows x64용 Packet Lab $VERSION에 [int2DDS $DDS_TAG](https://github.com/IntellectusCorp/int2DDS/releases/tag/$DDS_TAG) 기반 Pub/Sub을 포함했습니다.
 
           - 설치하려면 MSI를 실행하세요. 설치 없이 사용하려면 ZIP을 풀고 portable/PacketLab.exe를 실행하세요.
           - **빌드 설정 → 내장 실행 파일**을 선택하면 이 릴리스의 int2DDS를 사용합니다.
+          - Cyclone DDS는 EDL 1.0, Fast DDS와 Fast CDR은 Apache-2.0 조건으로 배포합니다. 설치 폴더의 THIRD_PARTY_NOTICES.md를 확인하세요.
           - Packet Lab 커밋 $GITHUB_SHA
           - int2DDS 커밋 $DDS_SHA
           EOF
