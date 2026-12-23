@@ -6,6 +6,7 @@ $payload = @('PacketLab.exe','packet_lab.exe','Microsoft.Web.WebView2.Core.dll',
     'Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','LICENSE','NOTICE',
     'Third_Party_Licenses.md','ui\index.html','ui\style.css','ui\app.js','PacketLab.exe.config')
 $payload += & "$PSScriptRoot\..\native\files.ps1"
+$payload += 'ui\rtps.js'
 $ddf = @('.OPTION EXPLICIT','.Set CabinetNameTemplate=lab.cab','.Set DiskDirectoryTemplate=.',
     '.Set Cabinet=on','.Set Compress=on','.Set CompressionType=MSZIP','.Set MaxDiskSize=0')
 for ($i=0;$i -lt $payload.Count;$i++) {
@@ -71,21 +72,14 @@ New-LabTable TextStyle 'TextStyle CHAR(72) NOT NULL,FaceName CHAR(32) NOT NULL L
 New-LabTable CustomAction 'Action CHAR(72) NOT NULL,Type SHORT NOT NULL,Source CHAR(72),Target CHAR(255)' Action
 $props = @{ProductName='int2DDS Packet Lab';Manufacturer='Intellectus Corp';ProductVersion=$Version;
     ProductCode=([guid]::NewGuid().ToString('B').ToUpperInvariant());UpgradeCode='{82AB6647-715F-4531-B716-D97E7FE3CB28}';
-    ProductLanguage='1033';INSTALLLEVEL='1';ARPNOMODIFY='1';SecureCustomProperties='LAB_PREVIOUS;LAB_NEWER;LAB_PREVIEW';
+    ProductLanguage='1033';INSTALLLEVEL='1';ARPNOMODIFY='1';SecureCustomProperties='LAB_PREVIOUS;LAB_NEWER';
     MSIRESTARTMANAGERCONTROL='DisableShutdown';
     DefaultUIFont='LabFont';MsiLogging='voicewarmup'}
 foreach ($entry in $props.GetEnumerator()) { Add-LabRow Property @{Property=$entry.Key;Value=$entry.Value} }
 Add-LabRow Upgrade @{UpgradeCode=$props.UpgradeCode;VersionMax=$props.ProductVersion;Attributes=512;ActionProperty='LAB_PREVIOUS'}
-$newerThan = $Version
-if ($Version -eq '1.0.5') {
-    $newerThan = '1.0.6'
-    Add-LabRow Upgrade @{UpgradeCode=$props.UpgradeCode;VersionMin='1.0.6';VersionMax='1.0.6';Attributes=768;ActionProperty='LAB_PREVIEW'}
-    $allowed = 'Installed OR NOT LAB_PREVIEW OR LAB_PREVIEW = "{74FE2F33-225C-455B-A2AA-76BD25FF7DFA}" OR LAB_PREVIEW = "{22FCEF2B-1FDC-4D81-811B-15F7F6769BF4}"'
-    Add-LabRow LaunchCondition @{Condition=$allowed;Description='A newer version of int2DDS Packet Lab is already installed.'}
-}
-Add-LabRow Upgrade @{UpgradeCode=$props.UpgradeCode;VersionMin=$newerThan;Attributes=2;ActionProperty='LAB_NEWER'}
+Add-LabRow Upgrade @{UpgradeCode=$props.UpgradeCode;VersionMin=$Version;Attributes=2;ActionProperty='LAB_NEWER'}
 Add-LabRow LaunchCondition @{Condition='Installed OR NOT LAB_NEWER';Description='A newer version of int2DDS Packet Lab is already installed. Close this setup and use the newer version.'}
-Add-LabRow LaunchCondition @{Condition='Installed OR NOT (LAB_PREVIOUS OR LAB_PREVIEW) OR (NOT RollbackDisabled AND NOT DISABLEROLLBACK)';Description='Packet Lab requires Windows Installer rollback for an upgrade. Enable rollback before replacing the existing version.'}
+Add-LabRow LaunchCondition @{Condition='Installed OR NOT LAB_PREVIOUS OR (NOT RollbackDisabled AND NOT DISABLEROLLBACK)';Description='Packet Lab requires Windows Installer rollback for an upgrade. Enable rollback before replacing the existing version.'}
 Add-LabRow TextStyle @{TextStyle='LabFont';FaceName='Segoe UI';Size=9}
 Add-LabRow CustomAction @{Action='LaunchLab';Type=226;Source='INSTALLDIR';Target='"[INSTALLDIR]PacketLab.exe"'}
 foreach ($name in 'Complete','Failed','Canceled') {
@@ -141,7 +135,7 @@ $sequence = @{FindRelatedProducts=25;LaunchConditions=100;CostInitialize=800;Fil
     ProcessComponents=1600;UnpublishFeatures=1800;RemoveRegistryValues=2600;RemoveShortcuts=3200;RemoveFiles=3500;InstallFiles=4000;
     CreateShortcuts=4500;WriteRegistryValues=5000;RegisterUser=6000;RegisterProduct=6100;PublishFeatures=6300;PublishProduct=6400;InstallFinalize=6600}
 foreach ($step in $sequence.GetEnumerator()) { Add-LabRow InstallExecuteSequence @{Action=$step.Key;Sequence=$step.Value} }
-Add-LabRow InstallExecuteSequence @{Action='RemoveExistingProducts';Condition='NOT Installed AND (LAB_PREVIOUS OR LAB_PREVIEW)';Sequence=1501}
+Add-LabRow InstallExecuteSequence @{Action='RemoveExistingProducts';Condition='NOT Installed AND LAB_PREVIOUS';Sequence=1501}
 $record = Invoke-MsiMember $installer CreateRecord @(1)
 Invoke-MsiMember $record SetStream @(1,"$work\lab.cab")
 Invoke-LabSql "INSERT INTO _Streams (Name,Data) VALUES ('lab.cab', ?)" $record

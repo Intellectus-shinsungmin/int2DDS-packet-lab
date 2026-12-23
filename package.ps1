@@ -5,6 +5,7 @@ param(
     [Parameter(ParameterSetName='Prebuilt')][string]$Int2DDSVersion,
     [ValidateRange(1,65529)][int]$BuildNumber = 1,
     [string]$NativeBuildRoot = (Join-Path $PSScriptRoot 'target\native'),
+    [switch]$UseCachedNativeSdk,
     [string]$WebViewSdk
 )
 $ErrorActionPreference = 'Stop'
@@ -39,6 +40,8 @@ $common = @('/nologo','/platform:x64','/optimize+','/codepage:65001','/reference
     "/resource:$PSScriptRoot\rust\endpoint.rs,endpoint.rs","/resource:$PSScriptRoot\rust\worker.rs,worker.rs",
     "$PSScriptRoot\app\Engine.cs","$PSScriptRoot\app\BuildTarget.cs")
 if ($PSCmdlet.ParameterSetName -eq 'Source') {
+    $workerTimer = [Diagnostics.Stopwatch]::StartNew()
+    Write-Host 'Building int2DDS worker'
     $metadata = cargo metadata --manifest-path (Join-Path $Int2DDSRoot 'Cargo.toml') --no-deps --format-version 1
     if ($LASTEXITCODE) { throw 'Cannot read int2DDS Cargo metadata.' }
     $dds = @((ConvertFrom-Json -InputObject ($metadata -join " ")).packages | Where-Object { $_.name -eq 'int2dds' })
@@ -48,6 +51,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Source') {
     if ($LASTEXITCODE) { throw 'Worker builder compilation failed.' }
     & "$work\BuildWorker.exe" (Get-Item -LiteralPath $Int2DDSRoot).FullName "$app\packet_lab.exe"
     if ($LASTEXITCODE) { throw 'Worker build failed.' }
+    Write-Host "int2DDS worker built in $([int]$workerTimer.Elapsed.TotalSeconds)s"
 } else {
     Copy-Item -LiteralPath $WorkerPath -Destination "$app\packet_lab.exe" -Force
 }
@@ -59,7 +63,7 @@ Copy-Item -LiteralPath "$PSScriptRoot\app\PacketLab.exe.config" -Destination $ap
 foreach ($name in 'LICENSE','NOTICE','Third_Party_Licenses.md') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $app -Force
 }
-foreach ($name in 'index.html','style.css','app.js') {
+foreach ($name in 'index.html','style.css','rtps.js','app.js') {
     Copy-Item -LiteralPath (Join-Path "$PSScriptRoot\ui" $name) -Destination $ui -Force
 }
 [xml]$manifest = Get-Content -LiteralPath "$PSScriptRoot\app\PacketLab.manifest" -Raw
@@ -75,9 +79,15 @@ $manifest.Save("$work\PacketLab.manifest")
 $options = @('/target:winexe',"/win32manifest:$work\PacketLab.manifest",
     "/out:$app\PacketLab.exe", "/reference:$app\Microsoft.Web.WebView2.WinForms.dll",
     "/reference:$app\Microsoft.Web.WebView2.Core.dll", "$PSScriptRoot\app\Desktop.cs", "$work\Version.cs")
+Write-Host 'Building Packet Lab desktop'
 & $csc @options @common
 if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\native\build.ps1" -BuildRoot $NativeBuildRoot -Destination $app
+Write-Host 'Building native DDS workers'
+$nativeOptions = @()
+if ($UseCachedNativeSdk) { $nativeOptions += '-UseCachedSdk' }
+& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PSScriptRoot\native\build.ps1" -BuildRoot $NativeBuildRoot -Destination $app @nativeOptions
 if ($LASTEXITCODE) { throw 'Native DDS worker build failed.' }
+Write-Host 'Packaging Windows MSI'
 & "$PSScriptRoot\packaging\installer.ps1" -App $app -Version $version.ToString(3) -Output "$dist\int2DDS-Packet-Lab-x64.msi"
+Write-Host 'Packaging portable ZIP'
 Compress-Archive -LiteralPath $app,"$PSScriptRoot\README.md" -DestinationPath "$dist\int2DDS-Packet-Lab-portable.zip" -Force

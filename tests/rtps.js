@@ -1,0 +1,46 @@
+// Run from the repository root with node tests/rtps.js.
+"use strict";
+const fs=require("node:fs"), vm=require("node:vm"), assert=require("node:assert/strict");
+const app=fs.readFileSync("ui/app.js","utf8");
+const sandbox={TextEncoder};
+vm.runInNewContext(fs.readFileSync("ui/rtps.js","utf8")+"\n"+app.slice(0,app.indexOf("function element"))+
+    '\nfields=[["message","string"]]; Object.assign(globalThis,{create,encodePacket,encodeBlock,hex,fields});',sandbox);
+const {create,encodeBlock,encodePacket,hex,fields}=sandbox;
+const ctx={fields,magic:"52545053",version:"0203",vendor:"0119",prefix:"112233445566778899aabbcc",
+    reader:"76543210",writer:"01234567",dest:"00".repeat(12),port:7413,locator:"1 7413 127.0.0.1"};
+const make=(kind,args)=>Object.assign(create(kind),args);
+const wire=(kind,args)=>hex(encodeBlock(make(kind,args),ctx));
+const ids=ctx.reader+ctx.writer, one="0000000001000000",two="0000000002000000";
+const fixed="00001c00"+ids+one;
+const first="16013000"+fixed+"010000000100100015000000000100000d00000048656c6c6f20776f";
+const last="16012800"+fixed+"020000000100100015000000726c642100000000";
+assert.equal(wire("DATA_FRAG"),first+last);
+assert.equal(wire("DATA_FRAG",{range:"지정 범위",start:"2"}),last);
+assert.equal(wire("DATA_FRAG",{per:"2"}).slice(0,72),"16013800"+fixed+"010000000200100015000000");
+assert.equal(wire("DATA_FRAG",{format:"HEX",payload:"010203",flags:"00"}),"160000240000001c"+ids+"000000000000000100000001000100030000000301020300");
+assert.equal(wire("DATA_FRAG",{format:"UTF-8",payload:"가나",fragmentSize:"4"}).slice(-8),"82980000");
+assert.throws(()=>wire("DATA_FRAG",{fragmentSize:"0"}));
+assert.throws(()=>wire("DATA_FRAG",{range:"지정 범위",start:"3"}));
+assert.throws(()=>wire("DATA_FRAG",{fragmentSize:"1",values:["x".repeat(2000)]}));
+assert.equal(wire("INFO_SRC"),"0c0114000000000002030119"+ctx.prefix);
+assert.equal(wire("INFO_SRC",{flags:"00",unused:"1",version:"0205",vendor:"010f"}),"0c000014000000010205010f"+ctx.prefix);
+assert.equal(wire("INFO_TS",{flags:"03"}),"09030000");
+assert.equal(wire("INFO_DST"),"0e010c00"+ctx.dest);
+assert.equal(wire("PAD"),"01010000");
+assert.equal(wire("PAD",{padding:"4"}),"0101040000000000");
+assert.equal(wire("GAP"),"08011c00"+ids+one+two+"00000000");
+assert.equal(wire("GAP",{bits:"101"}).slice(-16),"03000000000000a0");
+assert.equal(wire("GAP",{bits:"1"+"0".repeat(31)+"1",flags:"00"}).slice(-24),"000000218000000080000000");
+assert.equal(wire("GAP",{flags:"07"}).slice(-48),one+one+"0".repeat(16));
+assert.throws(()=>wire("GAP",{bits:"1".repeat(257)}));
+assert.equal(wire("HEARTBEAT_FRAG"),"13011800"+ids+one+"0200000001000000");
+assert.equal(wire("HEARTBEAT",{flags:"09"}).slice(-48),one+one+one);
+assert.equal(wire("INFO_REPLY"),"0f011c000100000001000000f51c0000"+"00".repeat(12)+"7f000001");
+assert.equal(wire("INFO_REPLY",{flags:"03",unicast:ctx.locator+"\n2 7413 "+"00".repeat(15)+"01"}).slice(0,16),"0f03500002000000");
+assert.equal(wire("INFO_REPLY_IP4",{flags:"02"}),"0d0200107f00000100001cf5efff000100001ce9");
+assert.throws(()=>wire("INFO_REPLY",{unicast:"1 7413 127.0.0.256"}));
+assert.equal(hex(encodePacket([create("RTPS_HE"),create("PAD")],ctx)).slice(40),"000304002000000001010000");
+assert.throws(()=>encodePacket([create("PAD"),create("RTPS_HE")],ctx));
+assert.throws(()=>wire("RTPS_HE",{flags:"21",checksum:"00"}));
+assert.equal(wire("RTPS_HE",{flags:"21",checksum:"01020304"}),"0021040001020304");
+console.log("RTPS wire checks passed");

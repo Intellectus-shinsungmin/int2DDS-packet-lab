@@ -60,7 +60,7 @@
 <label class="wide">GUID prefix · 12 B<input id="prefix"></label>
 </div></section>
 <div id="blocks"></div>
-<div class="row"><select id="kind"><option>DATA</option><option>INFO_TS</option><option>INFO_DST</option><option>HEARTBEAT</option><option>RAW</option></select><button id="add">＋ 서브메시지</button></div>
+<div class="row"><select id="kind" aria-label="서브메시지 종류"></select><button id="add">＋ 서브메시지</button></div>
 </article>
 <aside>
 <section><h2>Wire preview <small id="size"></small></h2>
@@ -82,5 +82,6 @@
 </aside>
 </div>
 </main>
+<script src="rtps.js"></script>
 <script src="app.js"></script>
 </html>

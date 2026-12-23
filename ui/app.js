@@ -3,86 +3,31 @@ const $ = id => document.getElementById(id);
 const types = ["string","bool","int32","uint32","float32","float64"];
 const idlTypes={string:"string",bool:"boolean",int32:"long",uint32:"unsigned long",float32:"float",float64:"double"};
 let applied=null, idlError="", deployAfterBuild=false;
-const encoder = new TextEncoder();
-const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,"0")).join("");
 let state = {ready:{},config:{}}, cursor = 0, busy = false, blocks = [], fields = [];
 const logLimit = 600;
 let pausedLines = null, unreadLogs = 0;
 let historyLines = [], lastSession = -1, packet = "", nextSN = 1n;
 
-function unhex(value, length) {
-    const s = value.replace(/\s/g,"");
-    if (!/^(?:[0-9a-fA-F]{2})*$/.test(s) || (length && s.length !== length*2))
-        throw Error(length ? length+"바이트 HEX를 입력하세요." : "HEX는 두 자리씩 입력하세요.");
-    return (s.match(/../g)||[]).map(v=>parseInt(v,16));
-}
-function number(v, bytes, signed=false, le=true) {
-    if (!/^-?\d+$/.test(v)) throw Error("정수 필드를 확인하세요.");
-    const n = BigInt(v), limit = 1n << BigInt(bytes*8-(signed?1:0));
-    if (n < (signed ? -limit : 0n) || n >= limit) throw Error("정수 범위를 초과했습니다.");
-    const out = Array.from({length:bytes},(_,i)=>Number((n>>BigInt(i*8))&255n));
-    return le ? out : out.reverse();
-}
-function cdr(values) {
-    const bytes = [];
-    fields.forEach(([name,type],i)=>{
-        const value = values[i] ?? initial(type);
-        const alignment = type==="float64"?8:type==="bool"?1:4;
-        while (bytes.length%alignment) bytes.push(0);
-        if (type==="string") {
-            const text = encoder.encode(value);
-            if(text.length>59000) throw Error("문자열이 너무 깁니다.");
-            bytes.push(...number(text.length+1,4),...text,0);
-        } else if (type==="bool") {
-            if(!["true","false"].includes(value)) throw Error(name+" 값은 true 또는 false입니다.");
-            bytes.push(Number(value==="true"));
-        } else if (type.startsWith("float")) {
-            const view = new DataView(new ArrayBuffer(alignment));
-            const n = Number(value);
-            if(!value.trim() || !Number.isFinite(alignment===4?Math.fround(n):n)) throw Error(name+" 실수 값을 확인하세요.");
-            if(alignment===4) view.setFloat32(0,n,true);
-            else view.setFloat64(0,n,true);
-            bytes.push(...new Uint8Array(view.buffer));
-        } else bytes.push(...number(value,4,type==="int32"));
-    });
-    return [0,1,0,0,...bytes];
-}
-function encodeBlock(b) {
-    const flags=unhex(b.flags,1)[0], le=!!(flags&1);
-    const num=(v,n,s)=>number(v,n,s,le);
-    const sn=v=>{
-        if(!/^-?\d+$/.test(v)) throw Error("SN 정수 값을 확인하세요.");
-        return [...num(BigInt(v)>>32n,4,true),...num(BigInt(v)&0xffffffffn,4)];
-    };
-    const ids=()=>[...unhex(b.reader||reader(),4),...unhex(b.writer||writer(),4)];
-    let body=[];
-    switch(b.kind) {
-    case "INFO_TS":
-        if(!(flags&2)) body=[...num(b.seconds,4,true),...num(b.fraction,4)];
-        break;
-    case "INFO_DST": body=unhex(b.dest||destination(),12); break;
-    case "HEARTBEAT": body=[...ids(),...sn(b.first),...sn(b.last),...num(b.count,4,true)]; break;
-    case "DATA": {
-        const payload=b.format==="CDR" ? cdr(b.values) :
-            b.format==="UTF-8" ? encoder.encode(b.payload) : unhex(b.payload);
-        body=[...num(b.extra,2),...num(b.offset,2),...ids(),...sn(b.sn),...unhex(b.qos),...payload];
-        while(body.length%4) body.push(0);
-        break;
-    }
-    case "RAW": body=unhex(b.payload);
-    }
-    return [...unhex(b.id,1),flags,...num(b.length||body.length,2),...body];
-}
 const guid = role=>state.ready[role]?.guid || "0".repeat(32);
 const writer = ()=>guid("tx").slice(24);
 const reader = ()=>guid("rx").slice(24);
 const destination = ()=>guid("rx").slice(0,24);
-const initial = type=>type==="string"?"Hello world!":type==="bool"?"true":"0";
+function context() {
+    const port=state.ready.tx?.port||7413+250*Number($("domain").value);
+    return {fields,port,locator:($("mode").value==="tcp"?4:1)+" "+port+" 127.0.0.1",
+        magic:$("magic").value,version:$("version").value,vendor:$("vendor").value,
+        prefix:$("prefix").value||guid("tx").slice(0,24),dest:destination(),reader:reader(),writer:writer()};
+}
 function create(kind) {
-    const id={DATA:"15",INFO_TS:"09",INFO_DST:"0e",HEARTBEAT:"07",RAW:"01"}[kind];
-    return {kind,id,flags:kind==="DATA"?"05":"01",length:"",seconds:String(Math.floor(Date.now()/1000)),
-        fraction:"0",dest:"",reader:"",writer:"",first:"1",last:"1",count:"1",extra:"0",offset:"16",
-        sn:String(nextSN),qos:"",format:"CDR",values:fields.map(([,t])=>initial(t)),payload:""};
+    return {kind,id:submessageIds[kind],flags:kind==="DATA"?"05":kind==="RTPS_HE"?"03":"01",
+        length:"",seconds:String(Math.floor(Date.now()/1000)),fraction:"0",dest:"",unused:"0",
+        reader:"",writer:"",first:"1",last:"1",count:"1",extra:"0",offset:kind==="DATA_FRAG"?"28":"16",
+        sn:String(nextSN),qos:"",format:"CDR",values:fields.map(([,t])=>initial(t)),payload:"",
+        range:"자동 분할",start:"1",per:"1",fragmentSize:"",sampleSize:"",lastFrag:"2",
+        gapStart:"1",base:"2",bits:"",gapStartGSN:"1",gapEndGSN:"1",filtered:"0",
+        currentGSN:"1",firstGSN:"1",lastGSN:"1",padding:"0",address:"127.0.0.1",
+        multiAddress:"239.255.0.1",multiPort:"7401",multicast:"1 7401 239.255.0.1",
+        u:"00000000",w:"0000000000000000",checksum:"",parameters:"01000000"};
 }
 function element(tag,parent,text) {
     const e=document.createElement(tag);
@@ -168,32 +113,96 @@ function renderBlocks() {
         const box=element("section",$("blocks")), top=element("h2",box);
         element("span",top,String(i+1).padStart(2,"0")+"   "+b.kind);
         const controls=element("div",top);
+        if(isSample(b.kind)) {
+            const kind=b.kind==="DATA"?"DATA_FRAG":"DATA";
+            button(controls,"→ "+kind,()=>{
+                const {id,flags,offset}=create(kind);
+                Object.assign(b,{kind,id,flags,offset,length:""});
+            });
+        }
         if(b.kind==="INFO_TS") button(controls,"현재 시각",()=>b.seconds=String(Math.floor(Date.now()/1000)));
         button(controls,"↑",()=>blocks.splice(i-1,0,...blocks.splice(i,1))).disabled=!i;
         button(controls,"↓",()=>blocks.splice(i+1,0,...blocks.splice(i,1))).disabled=i===blocks.length-1;
         button(controls,"×",()=>blocks.splice(i,1));
         const grid=element("div",box);
         grid.className="grid";
-        function field(key,title,placeholder="",wide=false,obj=b,multi=false) {
+        const conditional=[];
+        function field(key,title,placeholder="",wide=false,obj=b,multi=false,mask=0) {
             const label=element("label",grid,title);
             if(wide) label.className="wide";
             const input=element(multi?"textarea":"input",label);
             input.placeholder=placeholder;
             input.value=obj[key]??"";
-            input.oninput=()=>obj[key]=input.value;
+            if(mask) conditional.push([label,mask]);
+            input.oninput=()=>{
+                obj[key]=input.value;
+                if(key==="flags") updateFlags();
+            };
+        }
+        function updateFlags() {
+            const flags=parseInt(b.flags,16);
+            for(const [label,mask] of conditional) label.hidden=!(flags&mask);
         }
         field("id","ID · hex");field("flags","Flags · hex");field("length","Length","자동");
         if(b.kind==="INFO_TS") {
             field("seconds","Seconds");field("fraction","Fraction");
         }
+        const ctx=context();
+        const option=(mask,key,title,placeholder="",wide=false,multi=false)=>
+            field(key,title,placeholder,wide,b,multi,mask);
+        const hint=text=>element("p",grid,text).className="wide";
+        if(b.kind==="RTPS_HE") {
+            hint("↑ 버튼으로 맨 앞에 배치하세요. RTPS 2.5 · Flags 02 길이 / 04 시각 / 08 U / 10 W / 60 체크섬 / 80 파라미터");
+            option(2,"messageLength","전체 길이","자동");
+            option(4,"seconds","Seconds");option(4,"fraction","Fraction");
+            option(8,"u","U · 4 B hex");option(16,"w","W · 8 B hex");
+            option(96,"checksum","Checksum · 직접 입력한 hex","",true);
+            option(128,"parameters","Parameters · hex","",true);
+        }
+        if(b.kind==="PAD") field("padding","Padding · B");
+        if(b.kind==="INFO_SRC") {
+            field("unused","Unused");field("version","Version · hex","헤더 값");
+            field("vendor","Vendor · hex","헤더 값");field("prefix","GUID prefix · hex","헤더 값",true);
+            hint("빈 칸은 RTPS 헤더를 따릅니다. 시각을 적용하려면 INFO_TS를 뒤에 두세요.");
+        }
+        if(b.kind==="INFO_REPLY" || b.kind==="INFO_REPLY_IP4") {
+            hint("Flags 02 비트를 켜면 멀티캐스트 주소를 포함합니다.");
+            if(b.kind==="INFO_REPLY") {
+                field("unicast","Unicast · 한 줄에 kind port IPv4 또는 16 B hex",ctx.locator,true,b,true);
+                option(2,"multicast","Multicast · kind port address","",true,true);
+            } else {
+                field("address","UDP IPv4");field("port","Port",String(ctx.port));
+                option(2,"multiAddress","Multicast IP");option(2,"multiPort","Multicast port");
+            }
+        }
         if(b.kind==="INFO_DST") field("dest","GUID prefix",destination(),true);
-        if(["DATA","HEARTBEAT"].includes(b.kind)) {
+        if(isSample(b.kind)||["HEARTBEAT","HEARTBEAT_FRAG","GAP"].includes(b.kind)) {
             field("reader","Reader ID",reader());field("writer","Writer ID",writer());
         }
+        if(b.kind==="GAP") {
+            field("gapStart","Gap start");field("base","Bitmap base");
+            field("bits","Bitmap · 왼쪽부터 base, base+1, …","0 또는 1 · 최대 256비트",true);
+            hint("Flags 02 그룹 정보 / 04 필터 개수");
+            option(2,"gapStartGSN","Start GSN");option(2,"gapEndGSN","End GSN");option(4,"filtered","Filtered count");
+        }
+        if(b.kind==="HEARTBEAT_FRAG") {
+            field("sn","Writer SN");field("lastFrag","Last fragment");field("count","Count");
+        }
         if(b.kind==="HEARTBEAT") {
+            option(8,"currentGSN","Current GSN");option(8,"firstGSN","First GSN");option(8,"lastGSN","Last GSN");
             field("count","Count");field("first","First SN");field("last","Last SN");
         }
-        if(b.kind==="DATA") {
+        if(isSample(b.kind)) {
+            if(b.kind==="DATA_FRAG") {
+                const mode=element("div",grid,"분할 방식　");
+                mode.className="wide";
+                select(mode,["자동 분할","지정 범위"],b.range,v=>b.range=v);
+                field("fragmentSize","조각 크기 · B","자동 ≤ 16");
+                field("per","조각 수 / 블록");field("sampleSize","Sample size","자동");
+                if(b.range==="지정 범위") field("start","시작 번호");
+                hint(b.range==="지정 범위"?"전체 payload에서 지정한 조각만 보냅니다. Writer SN은 유지됩니다.":
+                    "전체 payload를 한 패킷에 나눠 넣습니다. Length는 각 DATA_FRAG에 적용됩니다.");
+            }
             field("sn","Writer SN");field("extra","Extra flags");field("offset","Inline offset");
             field("qos","Inline QoS · hex","없음");
             const row=element("div",grid,"Payload　");
@@ -203,6 +212,7 @@ function renderBlocks() {
             else field("payload","Raw "+b.format,"",true,b,true);
         }
         if(b.kind==="RAW") field("payload","Body · hex","",true,b,true);
+        updateFlags();
     });
 }
 function render() {
@@ -248,10 +258,8 @@ function preview() {
     $("deploy").disabled=busy||building||!!idlError||!applied;
     $("start").disabled=busy||building||pendingType||!!idlError;
     try {
-        const bytes=$("manual").checked?unhex($("raw").value):
-            [...unhex($("magic").value,4),...unhex($("version").value,2),...unhex($("vendor").value,2),
-             ...unhex($("prefix").value||guid("tx").slice(0,24),12),...blocks.flatMap(encodeBlock)];
-        if(!bytes.length||bytes.length>60000) throw Error("패킷 크기는 1~60000 B입니다.");
+        const bytes=$("manual").checked?unhex($("raw").value):encodePacket(blocks,context());
+        if(!bytes.length||bytes.length>packetLimit) throw Error("패킷 크기는 1~60000 B입니다.");
         packet=hex(bytes);
         $("size").textContent=bytes.length+" B";
         $("preview").textContent=formatWire(packet);
@@ -460,10 +468,7 @@ async function command(path,body) {
     try {
         await request(path,body);
         if(path==="send" && !$("manual").checked) {
-            for(const b of blocks) if(b.kind==="DATA") {
-                nextSN=BigInt(b.sn)+1n;
-                b.sn=String(nextSN);
-            }
+            advanceSamples();
             renderBlocks();
         }
         if(path==="start") result("Sub take 대기 중");
@@ -508,12 +513,24 @@ $("addField").onclick=()=>{
     blocks.forEach(b=>b.values.push(""));
     refreshSchema();
 };
+function advanceSamples() {
+    const samples=blocks.filter(b=>isSample(b.kind));
+    if(!samples.length) return;
+    nextSN=samples.reduce((n,b)=>BigInt(b.sn)>=n?BigInt(b.sn)+1n:n,1n);
+    let sn=nextSN;
+    for(const b of samples) {
+        if(b.kind==="DATA_FRAG" && b.range==="지정 범위") continue;
+        b.sn=String(sn++);
+    }
+}
+for(const kind of Object.keys(submessageIds)) element("option",$("kind"),kind);
 $("add").onclick=()=>{
-    if($("kind").value==="DATA") {
-        for(const b of blocks) if(b.kind==="DATA" && /^\d+$/.test(b.sn) && BigInt(b.sn)>=nextSN)
+    const kind=$("kind").value;
+    if(isSample(kind)) {
+        for(const b of blocks) if(isSample(b.kind) && /^\d+$/.test(b.sn) && BigInt(b.sn)>=nextSN)
             nextSN=BigInt(b.sn)+1n;
     }
-    blocks.push(create($("kind").value));
+    blocks.push(create(kind));
     render();
 };
 $("manual").onchange=()=>{

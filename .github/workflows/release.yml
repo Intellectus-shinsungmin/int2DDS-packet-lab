@@ -21,7 +21,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main' && github.event.repository.private
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 60
     outputs:
       dds_tag: ${{ steps.release.outputs.tag }}
       prerelease: ${{ steps.release.outputs.prerelease }}
@@ -62,21 +62,64 @@ jobs:
           token: ${{ secrets.INT2DDS_READ_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: Build Windows x64 MSI and portable ZIP
-        id: package
+      - name: Test RTPS encoding
+        shell: pwsh
+        run: node tests/rtps.js
+
+      - name: Prepare WebView2 and Rust
         shell: powershell
         run: |
+          $ProgressPreference = 'SilentlyContinue'
           $sdk = "$PWD\target\WebView2"
           $archive = "$sdk.zip"
           $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2365.46/microsoft.web.webview2.1.0.2365.46.nupkg'
-          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -Uri $url -OutFile $archive
           if ((Get-FileHash $archive).Hash -ne '1B0146D842344B8462520FB38AD8EFF46E52031C19B955376C227BEC619FAEFD') {
             throw 'WebView2 SDK checksum mismatch.'
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $sdk
           rustup default stable-x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { throw 'Rust toolchain setup failed.' }
-          .\package.ps1 -Int2DDSRoot "$PWD\target\int2DDS" -WebViewSdk $sdk -BuildNumber $env:GITHUB_RUN_NUMBER
+
+      - name: Identify Windows x64 DDS toolchain
+        id: native-key
+        shell: pwsh
+        env:
+          SDK_INPUTS: ${{ hashFiles('native/sdk.ps1', 'native/prepare-sdk.ps1', 'native/build.ps1', 'native/CMakeLists.txt', 'native/files.ps1') }}
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $msvc = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt" -Raw).Trim()
+          if (!$msvc -or !$env:SDK_INPUTS) { throw 'Missing native SDK cache inputs.' }
+          "key=dds-sdk-v1-windows-2022-x64-msvc-$msvc-$env:SDK_INPUTS" >> $env:GITHUB_OUTPUT
+
+      - name: Restore Cyclone DDS and Fast DDS SDK
+        id: native-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/native/sdk
+          key: ${{ steps.native-key.outputs.key }}
+
+      - name: Verify or build native DDS libraries
+        shell: powershell
+        env:
+          SDK_CACHE_HIT: ${{ steps.native-cache.outputs.cache-hit }}
+        run: |
+          .\native\prepare-sdk.ps1 -BuildRoot "$PWD\target\native" -CacheHit:($env:SDK_CACHE_HIT -eq 'true')
+
+      - name: Save Cyclone DDS and Fast DDS SDK
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/native/sdk
+          key: ${{ steps.native-key.outputs.key }}
+
+      - name: Build Windows x64 MSI and portable ZIP
+        id: package
+        shell: powershell
+        run: |
+          $sdk = "$PWD\target\WebView2"
+          .\package.ps1 -Int2DDSRoot "$PWD\target\int2DDS" -WebViewSdk $sdk -BuildNumber $env:GITHUB_RUN_NUMBER -UseCachedNativeSdk
           $dist = "$PWD\dist\packet-lab"
           $version = [version](Get-Item "$dist\portable\PacketLab.exe").VersionInfo.FileVersion
           "version=$($version.ToString(3))" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
