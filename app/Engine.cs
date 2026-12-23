@@ -204,14 +204,26 @@ namespace PacketLab {
                     case "send": Send(body); break;
                     case "start": Start(body); break;
                     case "stop": Stop(); break;
+                    case "builds":
+                    case "reuse":
                     case "build":
-                        var next = target.Select((string)body["environment"], (string)body["root"],
-                                                 (string)body["distro"], (IList)body["schema"]);
-                        next.Build(progress, p => compiler = p);
+                        var environment = (string)body["environment"];
+                        var root = (string)body["root"];
+                        var distro = (string)body["distro"];
+                        if (path=="builds") return target.Source(environment,root,distro).PreviousBuilds();
+                        var schema = (IList)body["schema"];
+                        BuildTarget next;
+                        if (path=="reuse") {
+                            next = target.Source(environment,root,distro).Restore(
+                                (string)body["slot"], (string)body["stamp"], schema);
+                        } else {
+                            next = target.Select(environment,root,distro,schema);
+                            next.Build(progress, p => compiler = p);
+                        }
                         SaveTarget(next);
                         Stop();
                         target = next;
-                        var status = (target.Builtin ? "내장 버전 적용 완료" : "빌드 완료 · Pub/Sub 타입 배포 완료") +
+                        var status = (path=="reuse" ? "이전 빌드 적용 완료" : target.Builtin ? "내장 버전 적용 완료" : "빌드 완료 · Pub/Sub 타입 배포 완료") +
                             " · " + target.TypeName;
                         Log("lab",status);
                         progress.Report(status);

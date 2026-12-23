@@ -310,6 +310,53 @@ const vendors={cyclone:"0110",fastdds:"010f"};
 const engines={cyclone:"Cyclone DDS",fastdds:"Fast DDS"};
 let environment="builtin", building=false;
 const embedded=()=>["builtin","builtin-cyclone","builtin-fastdds"].includes(environment);
+let savedBuilds=[], lookup=0, lookupTimer;
+function buildLocation() {
+    return {environment,root:$("root").value.trim(),distro:$("distro").value.trim()};
+}
+function showPrevious() {
+    const saved=savedBuilds[$("previous").selectedIndex];
+    $("reuse").disabled=building||!saved;
+    $("reuse").classList.toggle("primary",!!saved);
+    $("build").classList.toggle("primary",!saved);
+    if(!saved) return;
+    const [name,fields]=saved.schema;
+    const different=JSON.stringify(saved.schema)!==JSON.stringify(settings().schema);
+    $("previousInfo").textContent=name+" · "+fields.map(([n,t])=>n+" ("+t+")").join(", ")+
+        (different?" · 적용하면 편집기의 IDL도 이 타입으로 바뀝니다.":" · 현재 IDL과 일치합니다.");
+}
+function findPrevious(delay=0) {
+    const token=++lookup;
+    clearTimeout(lookupTimer);
+    savedBuilds=[];
+    $("previous").replaceChildren();
+    $("previous").hidden=true;
+    $("reuse").hidden=true;
+    showPrevious();
+    $("previousInfo").textContent="";
+    if(embedded()||deployAfterBuild||!$("root").value.trim()) return;
+    const location=buildLocation();
+    $("previousInfo").textContent="이전 빌드 확인 중…";
+    lookupTimer=setTimeout(async()=>{
+        try {
+            const items=await request("builds",location);
+            if(token!==lookup || building) return;
+            savedBuilds=items;
+            if(!items.length) {
+                $("previousInfo").textContent="이 경로에 재사용 가능한 빌드가 없습니다.";
+                return;
+            }
+            for(const item of items)
+                element("option",$("previous"),item.schema[0]+" · "+item.date);
+            $("previous").hidden=false;
+            $("reuse").hidden=false;
+            showPrevious();
+        } catch(e) {
+            if(token===lookup) $("previousInfo").textContent=e.message;
+        }
+    },delay);
+}
+$("previous").onchange=showPrevious;
 function showOptions(){
     const wsl=environment==="wsl";
     $("distroLabel").hidden=!wsl;
@@ -320,9 +367,11 @@ function showOptions(){
         deployAfterBuild?"빌드 및 Pub/Sub 배포":"빌드 후 적용";
     $("buildInfo").className="";
     $("buildInfo").textContent=embedded()?"Windows 내장 · HelloWorld · UDP/TCP · 별도 빌드 없이 실행합니다. 사용자 IDL은 int2DDS 소스 빌드에서 지원합니다.":
-        "빌드할 타입 · "+$("type").value+(deployAfterBuild?" · 완료 후 Pub/Sub을 실행합니다.":" · 성공 시 기존 세션이 종료됩니다.");
+        (deployAfterBuild?"빌드할 타입 · "+$("type").value+" · 완료 후 Pub/Sub을 실행합니다.":
+            "빌드 후 적용은 현재 편집 중인 "+$("type").value+" 타입을 새로 컴파일합니다. 적용 시 실행 중인 세션이 종료됩니다.");
     $("build").disabled=deployAfterBuild&&embedded();
     $("buildLog").hidden=true;
+    findPrevious();
 }
 function openBuild(deploy) {
     if(building||busy||!applied) return;
@@ -345,24 +394,36 @@ $("environment").onchange=()=>{
     environment=$("environment").value;
     showOptions();
 };
-$("root").oninput=()=>paths[environment]=$("root").value;
-$("build").onclick=async()=>{
+$("root").oninput=()=>{
+    paths[environment]=$("root").value;
+    findPrevious(350);
+};
+$("distro").oninput=()=>findPrevious(350);
+$("build").onclick=()=>applyBuild(false);
+$("reuse").onclick=()=>applyBuild(true);
+async function applyBuild(reuse) {
     if(building||busy) return;
+    const saved=savedBuilds[$("previous").selectedIndex];
+    if(reuse&&!saved) return;
+    ++lookup;
+    clearTimeout(lookupTimer);
     building=true;
-    for(const id of ["build","environment","root","distro","close","start","stop","send"]) $(id).disabled=true;
+    for(const id of ["build","reuse","previous","environment","root","distro","close","start","stop","send"]) $(id).disabled=true;
     $("buildLog").textContent="";
     $("buildLog").hidden=true;
     $("buildInfo").className="";
-    $("buildInfo").textContent=embedded()?"적용 중…":"IDL 생성 및 컴파일 중…";
+    $("buildInfo").textContent=reuse?"이전 빌드 적용 중…":embedded()?"적용 중…":"IDL 생성 및 컴파일 중…";
     $("deployed").textContent="";
     let launch=false;
     try {
-        if(!embedded() && idlError) throw Error(idlError);
-        const info=await request("build",{environment,root:$("root").value.trim(),
-            distro:$("distro").value.trim(),schema:settings().schema});
+        if(!embedded() && !reuse && idlError) throw Error(idlError);
+        const info=await request(reuse?"reuse":"build",{
+            ...buildLocation(),schema:reuse?saved.schema:settings().schema,
+            slot:reuse?saved.slot:undefined,stamp:reuse?saved.stamp:undefined
+        });
         applyInfo(info);
         launch=deployAfterBuild;
-        const message=(embedded()?"내장 버전 적용 완료":"빌드 완료 · Pub/Sub 배포 완료")+" · "+info.schema[0];
+        const message=(reuse?"이전 빌드 적용 완료":embedded()?"내장 버전 적용 완료":"빌드 완료 · Pub/Sub 배포 완료")+" · "+info.schema[0];
         $("active").textContent=message+"　/　"+info.label;
         for(const id of ["buildInfo","deployed"]) {
             $(id).className="ok";
@@ -374,7 +435,8 @@ $("build").onclick=async()=>{
         $("buildInfo").textContent=e.message;
     } finally {
         building=false;
-        for(const id of ["build","environment","root","distro","close","start"]) $(id).disabled=false;
+        for(const id of ["build","previous","environment","root","distro","close","start"]) $(id).disabled=false;
+        if(reuse || !launch) findPrevious();
         await poll();
         preview();
     }
@@ -382,7 +444,7 @@ $("build").onclick=async()=>{
         $("buildDialog").close();
         await command("start",settings());
     }
-};
+}
 $("buildDialog").oncancel=e=>{if(building)e.preventDefault();};
 function updateLogToggle() {
     const button=$("logToggle");

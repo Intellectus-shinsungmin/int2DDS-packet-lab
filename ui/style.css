@@ -14,6 +14,10 @@ dialog .row{margin:18px 0}
 #environment{flex:1 1 240px}
 #distroLabel{flex:1 1 140px}
 #pathHelp{margin:8px 0;color:#47627b;line-height:1.6}
+#previous{margin-top:12px;width:100%}
+#previousInfo{overflow-wrap:anywhere}
+#previousInfo:empty{display:none}
+#reuse{margin-right:6px}
 #buildInfo,#buildLog{margin:14px 0}
 #active{margin-bottom:12px;color:#47627b;font:13px Consolas,monospace;overflow-wrap:anywhere}
 .logo{background:#49e4bf;color:#10283a;border-radius:8px;padding:0 7px;font-size:26px}

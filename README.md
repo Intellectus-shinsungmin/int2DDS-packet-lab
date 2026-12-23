@@ -34,11 +34,19 @@ Windows x64용 오프라인 앱이다. [Releases](https://github.com/Intellectus
 | Windows 소스 빌드 | `C:\src\int2DDS` | Windows |
 | int2DDS WSL2 소스 빌드 | 배포판 `Ubuntu`, 경로 `/home/conda/conda/int2DDS-examples/int2DDS` | 해당 배포판 |
 
+### 이전 빌드 사용 (1.0.7)
+
+1. **빌드 설정**에서 **int2DDS · WSL2 소스 빌드** 또는 **int2DDS · Windows 소스 빌드**를 선택한다. WSL2에서는 이전과 같은 배포판과 소스 경로를 사용한다.
+2. 해당 경로에 저장된 빌드가 있으면 타입 이름, 빌드 시각과 필드 목록이 나타난다. **이전 빌드 사용**을 누르면 Cargo를 실행하지 않고 실행 파일과 IDL을 함께 적용한다. 실행 중인 세션은 적용에 성공한 뒤 종료된다.
+3. **닫기 → 실행**을 누른다. Fast DDS나 Cyclone DDS로 전환하거나 앱을 재시작해도 이전 소스 빌드를 다시 선택할 수 있다. 다른 소스 경로에서 만든 빌드는 해당 경로를 입력해 조회한다.
+
+같은 IDL은 가장 최근의 유효한 빌드를 표시한다. 1.0.6에서 만든 실행 파일도 생성된 IDL과 관련 소스가 남아 있고 호환되는 경우 재사용할 수 있다. 실행 파일이나 생성 파일을 지우면 재사용할 수 없다. **이전 빌드 사용**은 소스 변경을 반영하지 않는다. 새 소스나 변경한 타입을 적용하려면 **빌드 후 적용** 또는 **타입 재생성 및 Pub/Sub 배포**를 사용한다.
+
 ### int2DDS 빌드
 
 **빌드 후 적용**을 누르면 선택한 환경의 Cargo가 필요한 의존성을 인터넷에서 내려받고 IDL 생성기와 Pub/Sub을 빌드한다. 해당 환경에 Rust 툴체인과 링커가 필요하다. WSL2는 Windows에서 접근 가능한 배포판과 기본 사용자 계정의 Cargo를 사용한다. 두 모드 모두 앱은 Windows에서 실행되고 Pub과 Sub은 선택한 환경에서 함께 실행된다.
 
-빌드 출력은 `target/packet-lab-windows` 또는 `target/packet-lab-wsl`에 저장한다. `packet-lab` 기능이 없는 호환 소스는 출력 디렉터리에 dds와 derive 복사본을 만들고 어댑터를 적용한다. 내부 전송 API나 IDL 생성기가 다른 버전은 호환되지 않을 수 있다. 활성 실행 파일을 덮어쓰지 않도록 `typed-a`와 `typed-b`에 번갈아 소스를 생성한다. 빌드가 성공하면 선택한 경로와 타입을 `%LOCALAPPDATA%\int2DDS\PacketLab\settings.json`에 저장한다. 1.0.3 이하에서 사용한 소스 빌드는 첫 실행 시 한 번 다시 빌드해야 한다.
+빌드 출력은 `target/packet-lab-windows` 또는 `target/packet-lab-wsl`에 저장한다. `packet-lab` 기능이 없는 호환 소스는 출력 디렉터리에 dds와 derive 복사본을 만들고 어댑터를 적용한다. 내부 전송 API나 IDL 생성기가 다른 버전은 호환되지 않을 수 있다. 각 IDL의 해시로 빌드 디렉터리와 실행 파일을 구분하고, 같은 타입을 다시 빌드할 때 두 슬롯을 번갈아 사용해 직전 성공 빌드를 보존한다. 여러 타입을 빌드하면 디스크 사용량이 늘어난다. 빌드가 성공하면 선택한 경로와 타입을 `%LOCALAPPDATA%\int2DDS\PacketLab\settings.json`에 저장한다. 1.0.3 이하에서 사용한 소스 빌드는 첫 실행 시 한 번 다시 빌드해야 한다.
 
 ### Cyclone DDS와 Fast DDS
 

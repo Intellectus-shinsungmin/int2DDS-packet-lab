@@ -12,7 +12,7 @@ using System.Web.Script.Serialization;
 namespace PacketLab {
     public sealed class BuildTarget {
         public string Mode = "builtin", WindowsRoot = "", LinuxRoot = "", Distro = "Ubuntu";
-        public string Slot = "";
+        public string Slot = "", LastWslSlot = "", LastWindowsSlot = "";
         public int SettingsVersion;
         internal bool IsOldDefault() {
             return SettingsVersion == 0 && (Mode == "wsl" || Mode == "windows") &&
@@ -54,7 +54,7 @@ namespace PacketLab {
         }
         public string CompiledIdl() { return Idl(new object[]{TypeName,Fields}); }
         public bool Available() {
-            if (!Builtin) return (Slot=="a" || Slot=="b") && File.Exists(Path.Combine(LocalRoot,Worker));
+            if (!Builtin) return ValidSlot.IsMatch(Slot ?? "") && File.Exists(Path.Combine(LocalRoot,Worker));
             if (!File.Exists(Worker)) return false;
             var dir = AppDomain.CurrentDomain.BaseDirectory;
             if (Mode == "builtin-cyclone") return File.Exists(Path.Combine(dir,"ddsc.dll"));
@@ -87,22 +87,126 @@ namespace PacketLab {
                          wsl = LinuxRoot, schema = new object[]{TypeName,Fields}, available = Available() };
         }
 
-        public BuildTarget Select(string mode, string root, string distro, IList schema) {
+        static readonly Regex ValidSlot = new Regex(@"\A[ab](?:[a-f0-9]{16})?\z");
+        string Work { get { return Path.Combine(LocalRoot,Output,"typed-"+Slot); } }
+        string Stamp {
+            get {
+                var file = new FileInfo(Path.Combine(LocalRoot,Worker));
+                if (!file.Exists || file.Length == 0) throw new IOException("빌드 실행 파일이 없습니다.");
+                return file.Length + "-" + file.LastWriteTimeUtc.Ticks;
+            }
+        }
+
+        public BuildTarget Source(string mode, string root, string distro) {
             var next = (BuildTarget)MemberwiseClone();
+            if (Mode=="wsl") next.LastWslSlot=Slot;
+            if (Mode=="windows") next.LastWindowsSlot=Slot;
             next.Mode = mode;
+            next.Slot = "";
+            if (mode == "wsl") {
+                if (root!=LinuxRoot || distro!=Distro) next.LastWslSlot="";
+                next.LinuxRoot = root;
+                next.Distro = distro;
+            }
+            if (mode == "windows") {
+                if (!String.Equals(root,WindowsRoot,StringComparison.OrdinalIgnoreCase)) next.LastWindowsSlot="";
+                next.WindowsRoot = root;
+            }
+            next.CheckRoot();
+            return next;
+        }
+
+        // Older builds have no success marker. Only accept the exact IDL emitted by Packet Lab.
+        bool ReadBuild(string workerSource) {
+            var idl = File.ReadAllText(Path.Combine(Work,"Packet.idl")).Replace("\r\n","\n");
+            var lines = idl.Split('\n');
+            if (lines.Length < 5 || lines.Length > 36) return false;
+            var type = Regex.Match(lines[1],@"\Astruct ([A-Za-z][A-Za-z0-9_]{0,62}) \{\z");
+            if (!type.Success) return false;
+            TypeName = type.Groups[1].Value;
+            var members = new List<string[]>();
+            foreach (var line in lines.Skip(2).Take(lines.Length-4)) {
+                var field = Regex.Match(line,@"\A    ([a-z ]+) ([A-Za-z][A-Za-z0-9_]{0,62});\z");
+                var kind = Kinds.FirstOrDefault(k=>k.Value==field.Groups[1].Value).Key;
+                if (!field.Success || kind==null) return false;
+                members.Add(new[]{field.Groups[2].Value,kind});
+            }
+            Fields = members.ToArray();
+            if (members.Select(m=>m[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=members.Count ||
+                CompiledIdl()!=idl || !Available()) return false;
+            var worker = Path.Combine(LocalRoot,Worker);
+            if (File.ReadAllText(Path.Combine(Work,"worker.rs")).Replace("\r\n","\n")!=workerSource) return false;
+            if (Slot.Length > 1) return File.ReadAllText(Path.Combine(Work,"build.ok")) == Stamp+"\n"+idl;
+            var built = File.GetLastWriteTimeUtc(worker);
+            foreach (var name in new[]{"Packet.idl","worker.rs","sample.rs","main.rs","Cargo.toml"}) {
+                var file = new FileInfo(Path.Combine(Work,name));
+                if (!file.Exists || file.LastWriteTimeUtc > built) return false;
+            }
+            return File.ReadAllText(Path.Combine(Work,"main.rs")).Contains("type Packet = sample::"+TypeName+";");
+        }
+
+        IEnumerable<BuildTarget> Builds() {
+            if (Builtin) yield break;
+            var directory = Path.Combine(LocalRoot,Output);
+            if (!Directory.Exists(directory)) yield break;
+            var workerSource = Snapshot.Resource("worker.rs").Replace("\r\n","\n");
+            foreach (var path in Directory.EnumerateDirectories(directory,"typed-*")) {
+                var item = (BuildTarget)MemberwiseClone();
+                item.Slot = Path.GetFileName(path).Substring(6);
+                if (!ValidSlot.IsMatch(item.Slot)) continue;
+                try {
+                    if (!item.ReadBuild(workerSource)) continue;
+                } catch (IOException) { continue; }
+                  catch (UnauthorizedAccessException) { continue; }
+                yield return item;
+            }
+        }
+
+        public object PreviousBuilds() {
+            var preferred = Linux ? LastWslSlot : LastWindowsSlot;
+            return Builds().OrderByDescending(b=>File.GetLastWriteTimeUtc(Path.Combine(b.LocalRoot,b.Worker)))
+                .GroupBy(b=>b.CompiledIdl()).Select(g=>g.First())
+                .OrderByDescending(b=>b.Slot==preferred).Select(b=>new {
+                    slot=b.Slot, stamp=b.Stamp, schema=new object[]{b.TypeName,b.Fields},
+                    date=File.GetLastWriteTime(Path.Combine(b.LocalRoot,b.Worker)).ToString("yyyy-MM-dd HH:mm")
+                }).ToArray();
+        }
+
+        public BuildTarget Restore(string slot, string stamp, IList schema) {
+            var idl = Idl(schema);
+            var match = Builds().FirstOrDefault(b=>b.Slot==slot && b.Stamp==stamp && b.CompiledIdl()==idl);
+            if (match==null) throw new Exception("이전 빌드가 없어졌거나 변경되었습니다. 설정을 다시 열거나 새로 빌드하세요.");
+            match.Validate();
+            return match;
+        }
+
+        string NextSlot() {
+            var idl = CompiledIdl();
+            string key;
+            using (var sha = System.Security.Cryptography.SHA256.Create()) {
+                key = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(idl)),0,8)
+                    .Replace("-","").ToLowerInvariant();
+            }
+            var preferred = Linux ? LastWslSlot : LastWindowsSlot;
+            if (preferred=="a"+key || preferred=="b"+key)
+                return (preferred[0]=='a' ? "b" : "a")+key;
+            var previous = Builds().Where(b=>b.CompiledIdl()==idl)
+                .OrderByDescending(b=>File.GetLastWriteTimeUtc(Path.Combine(b.LocalRoot,b.Worker))).FirstOrDefault();
+            return (previous!=null && previous.Slot=="a"+key ? "b" : "a")+key;
+        }
+
+        public BuildTarget Select(string mode, string root, string distro, IList schema) {
+            var next = Source(mode,root,distro);
             if (next.Builtin) {
                 next.Slot="";
                 next.TypeName=DefaultType;
                 next.Fields=new[]{new[]{"message","string"}};
             } else {
                 Idl(schema);
-                next.Slot=Slot=="a" ? "b" : "a";
                 next.TypeName=(string)schema[0];
                 next.Fields=((IList)schema[1]).Cast<IList>().Select(f=>new[]{(string)f[0],(string)f[1]}).ToArray();
+                next.Slot = next.NextSlot();
             }
-            if (mode == "wsl") { next.LinuxRoot = root; next.Distro = distro; }
-            if (mode == "windows") next.WindowsRoot = root;
-            next.CheckRoot();
             return next;
         }
 
@@ -125,6 +229,8 @@ namespace PacketLab {
             if (Builtin && !Available()) throw new Exception("내장 실행 파일 또는 DLL이 없습니다. 패키지 전체를 다시 설치하거나 압축 해제하세요.");
             if (!Builtin && !Available())
                 throw new Exception("실행 파일이 없습니다. 빌드 설정에서 다시 빌드하세요.");
+            if (!Builtin && Slot.Length>1 && File.ReadAllText(Path.Combine(Work,"build.ok"))!=Stamp+"\n"+CompiledIdl())
+                throw new Exception("저장한 빌드가 변경되었습니다. 빌드 설정을 확인하세요.");
         }
 
         static string Quote(string arg) {
@@ -188,6 +294,8 @@ namespace PacketLab {
             var relative = Output + "/typed-" + Slot;
             var work = Path.Combine(LocalRoot,relative);
             Directory.CreateDirectory(work);
+            var marker = Path.Combine(work,"build.ok");
+            if (!Packaging && File.Exists(marker)) File.Delete(marker);
             File.WriteAllText(Path.Combine(work,"Packet.idl"),CompiledIdl());
             progress.Report("1 / 2 · IDL에서 Rust 타입 생성 중");
             Cargo(progress,running,"run","-p","int2dds-idl","--bin","int2dds-idl","--target-dir",Output,
@@ -218,8 +326,9 @@ namespace PacketLab {
                 if (File.Exists(lockFile)) File.Copy(lockFile,Path.Combine(work,"Cargo.lock"),true);
                 progress.Report("2 / 2 · "+TypeName+" 타입으로 Pub/Sub 컴파일 중");
                 Cargo(progress,running,"build","--manifest-path",relative+"/Cargo.toml","--target-dir",Output);
-                Validate();
             }
+            if (!Packaging) File.WriteAllText(marker,Stamp+"\n"+CompiledIdl());
+            Validate();
         }
     }
 
