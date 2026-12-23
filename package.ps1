@@ -2,7 +2,9 @@
 param(
     [Parameter(Mandatory,ParameterSetName='Source')][string]$Int2DDSRoot,
     [Parameter(Mandatory,ParameterSetName='Prebuilt')][string]$WorkerPath,
-    [ValidateRange(0,65530)][int]$BuildNumber = 0,
+    [Parameter(ParameterSetName='Prebuilt')][string]$Int2DDSVersion,
+    [ValidateRange(1,65529)][int]$BuildNumber = 1,
+    [string]$NativeBuildRoot = (Join-Path $PSScriptRoot 'target\native'),
     [string]$WebViewSdk
 )
 $ErrorActionPreference = 'Stop'
@@ -37,6 +39,11 @@ $common = @('/nologo','/platform:x64','/optimize+','/codepage:65001','/reference
     "/resource:$PSScriptRoot\rust\endpoint.rs,endpoint.rs","/resource:$PSScriptRoot\rust\worker.rs,worker.rs",
     "$PSScriptRoot\app\Engine.cs","$PSScriptRoot\app\BuildTarget.cs")
 if ($PSCmdlet.ParameterSetName -eq 'Source') {
+    $metadata = cargo metadata --manifest-path (Join-Path $Int2DDSRoot 'Cargo.toml') --no-deps --format-version 1
+    if ($LASTEXITCODE) { throw 'Cannot read int2DDS Cargo metadata.' }
+    $dds = @((ConvertFrom-Json -InputObject ($metadata -join " ")).packages | Where-Object { $_.name -eq 'int2dds' })
+    if ($dds.Count -ne 1) { throw 'Expected a single int2dds workspace package.' }
+    $Int2DDSVersion = $dds[0].version
     & $csc /target:exe "/out:$work\BuildWorker.exe" @common "$PSScriptRoot\packaging\BuildWorker.cs"
     if ($LASTEXITCODE) { throw 'Worker builder compilation failed.' }
     & "$work\BuildWorker.exe" (Get-Item -LiteralPath $Int2DDSRoot).FullName "$app\packet_lab.exe"
@@ -44,6 +51,10 @@ if ($PSCmdlet.ParameterSetName -eq 'Source') {
 } else {
     Copy-Item -LiteralPath $WorkerPath -Destination "$app\packet_lab.exe" -Force
 }
+if ($Int2DDSVersion -and $Int2DDSVersion -cnotmatch '\Av?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\z') {
+    throw 'Invalid int2DDS version.'
+}
+$Int2DDSVersion = $Int2DDSVersion -creplace '^v',''
 Copy-Item -LiteralPath "$PSScriptRoot\app\PacketLab.exe.config" -Destination $app -Force
 foreach ($name in 'LICENSE','NOTICE','Third_Party_Licenses.md') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $app -Force
@@ -53,10 +64,11 @@ foreach ($name in 'index.html','style.css','app.js') {
 }
 [xml]$manifest = Get-Content -LiteralPath "$PSScriptRoot\app\PacketLab.manifest" -Raw
 $base = [version]$manifest.assembly.assemblyIdentity.version
-$version = [version]::new($base.Major, $base.Minor, ($base.Build + $BuildNumber), 0)
+$version = [version]::new($base.Major, $base.Minor, $base.Build, ($BuildNumber - 1))
 $manifest.assembly.assemblyIdentity.version = $version.ToString()
 $manifest.Save("$work\PacketLab.manifest")
 @"
+[assembly: System.Reflection.AssemblyMetadata("Int2DDSVersion", "$Int2DDSVersion")]
 [assembly: System.Reflection.AssemblyVersion("$version")]
 [assembly: System.Reflection.AssemblyFileVersion("$version")]
 "@ | Set-Content -LiteralPath "$work\Version.cs" -Encoding ascii
@@ -65,5 +77,7 @@ $options = @('/target:winexe',"/win32manifest:$work\PacketLab.manifest",
     "/reference:$app\Microsoft.Web.WebView2.Core.dll", "$PSScriptRoot\app\Desktop.cs", "$work\Version.cs")
 & $csc @options @common
 if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\native\build.ps1" -BuildRoot $NativeBuildRoot -Destination $app
+if ($LASTEXITCODE) { throw 'Native DDS worker build failed.' }
 & "$PSScriptRoot\packaging\installer.ps1" -App $app -Version $version.ToString(3) -Output "$dist\int2DDS-Packet-Lab-x64.msi"
 Compress-Archive -LiteralPath $app,"$PSScriptRoot\README.md" -DestinationPath "$dist\int2DDS-Packet-Lab-portable.zip" -Force

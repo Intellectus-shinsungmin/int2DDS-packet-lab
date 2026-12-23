@@ -5,18 +5,24 @@
 <title>int2DDS · Packet Lab</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
 <link rel="stylesheet" href="style.css">
-<header><div class="row"><b class="logo">≋</b><strong>int2DDS</strong><span>Packet Lab</span></div><button id="settings">⚙　빌드 설정</button></header>
+<header><div class="row"><b class="logo">≋</b><strong id="engineName">int2DDS</strong><span>Packet Lab <small id="appVersion"></small></span></div><button id="settings">⚙　빌드 설정</button></header>
 <main>
 <dialog id="buildDialog">
-<h2>int2DDS 빌드 설정 <button id="close">닫기</button></h2>
+<h2>DDS 구현체 및 빌드 설정 <button id="close">닫기</button></h2>
 <div class="row"><select id="environment" aria-label="실행 환경">
-<option value="builtin">내장 실행 파일 · Windows</option>
-<option value="windows">Windows 소스 빌드</option>
-<option value="wsl">WSL2 소스 빌드</option>
+<optgroup label="내장 · Windows x64 · UDP / TCP">
+<option id="int2ddsBuiltin" value="builtin">int2DDS · 내장</option>
+<option value="builtin-cyclone">Cyclone DDS 11.1.1 · 내장</option>
+<option value="builtin-fastdds">Fast DDS 3.6.3 · 내장</option>
+</optgroup>
+<optgroup label="int2DDS · 소스 빌드">
+<option value="windows">int2DDS · Windows 소스 빌드</option>
+<option value="wsl">int2DDS · WSL2 소스 빌드</option>
+</optgroup>
 </select>
 <label id="distroLabel">배포판<input id="distro" value="Ubuntu"></label></div>
 <div id="custom">
-<label>int2DDS 경로 · Cargo.toml, dds, derive, idl이 있는 루트<input id="root" spellcheck="false"></label>
+<label><span>int2DDS 경로 · Cargo.toml, dds, derive, idl이 있는 루트</span><input id="root" spellcheck="false"></label>
 <p>필요한 패키지를 인터넷에서 다운로드합니다. 빌드 스크립트가 실행되므로 신뢰하는 소스만 선택하세요.</p>
 </div>
 <p id="buildInfo" role="status"></p>
@@ -27,14 +33,14 @@
 <section class="row bar">
 <div class="row"><select id="mode" aria-label="Transport"><option value="udp">UDP</option><option value="tcp">TCP</option></select>
 <label>Domain <input id="domain" type="number" min="0" max="99" value="42"></label>
-<select id="level" aria-label="Log level"><option value="info">Info</option><option value="debug">Debug</option></select>
+<select id="level" aria-label="Log level"><option value="info">Info</option><option value="debug">Debug</option><option value="warn">Warn</option><option value="error">Error</option></select>
 <button class="primary" id="start">▶　실행</button><button id="stop" disabled>■　중지</button></div>
 <div id="state">●　대기 중</div>
 </section>
 <div class="layout">
 <aside>
 <section><h2>IDL 타입 <small>STATIC · FINAL</small></h2>
-<label>타입 이름<input id="type" value="LabText"></label>
+<label>타입 이름<input id="type" value="HelloWorld"></label>
 <div id="fields"></div><button id="addField">＋ 필드 추가</button>
 <label for="idl">IDL 직접 편집</label>
 <textarea id="idl" spellcheck="false" rows="7"></textarea>
@@ -64,10 +70,14 @@
 <p id="error" role="alert"></p>
 <button id="send" class="primary">패킷 전송　↗</button>
 </section>
-<section class="console"><h2>실시간 로그 <button id="clear">지우기</button></h2>
+<section class="console">
+<h2>실시간 로그 <span class="row">
+<button id="logToggle" aria-controls="logs" title="송수신과 로그 수집은 계속됩니다">일시정지</button>
+<button id="clear">지우기</button>
+</span></h2>
 <output id="result">Sub take 대기 중</output>
 <div class="row"><select id="filter"><option value="">전체</option><option value="rx">Sub</option><option value="tx">Pub</option><option value="err">경고 · 오류</option></select><label><input type="checkbox" id="follow" checked> 자동 스크롤</label></div>
-<div id="logs"></div>
+<div id="logs" tabindex="0" role="region" aria-label="실시간 로그 목록"></div>
 </section>
 </aside>
 </div>

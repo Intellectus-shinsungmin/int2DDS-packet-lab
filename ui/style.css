@@ -4,12 +4,16 @@ body,h2,p,pre{margin:0}
 header,.row,h2{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header,h2,.bar,.console .row{justify-content:space-between}
 header{background:#132437;color:#fff;padding:14px 3%;font-size:19px}
-header span,header small{color:#afc2d5}
+header span{color:#afc2d5;white-space:nowrap}
+#appVersion{font:12px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:inherit;margin-left:2px}
 header button{font-size:13px;background:#253e57;border-color:#496179}
 header button:hover{background:#375774}
 dialog{border:0;border-radius:14px;color:inherit;width:min(700px,95vw);padding:24px}
 dialog::backdrop{background:#121e32aa}
 dialog .row{margin:18px 0}
+#environment{flex:1 1 240px}
+#distroLabel{flex:1 1 140px}
+#pathHelp{margin:8px 0;color:#47627b;line-height:1.6}
 #buildInfo,#buildLog{margin:14px 0}
 #active{margin-bottom:12px;color:#47627b;font:13px Consolas,monospace;overflow-wrap:anywhere}
 .logo{background:#49e4bf;color:#10283a;border-radius:8px;padding:0 7px;font-size:26px}
@@ -17,7 +21,7 @@ main{max-width:1800px;margin:auto;padding:22px 3%}
 section{background:white;border:1px solid var(--line);border-radius:13px;padding:17px;margin-bottom:15px}
 h2{font-size:16px;margin-bottom:14px}
 small,#state{font:12px ui-monospace,monospace;color:#587082}
-.layout{display:grid;grid-template-columns:minmax(235px, .76fr) minmax(380px,1.35fr) minmax(340px,1.2fr);gap:16px}
+.layout{display:grid;grid-template-columns:minmax(235px, .76fr) minmax(380px,1.35fr) minmax(418px,1.2fr);gap:16px}
 article,aside,.grid>*{min-width:0}
 article[inert]{opacity:.5}
 input,textarea,button,select{font:inherit;color:inherit;padding:8px 10px;border-radius:7px;border:1px solid #ccd7e1;background:white;max-width:100%}
@@ -47,17 +51,24 @@ label[for=idl]{display:block;margin-top:16px}
 #blocks section:nth-child(odd){border-left-color:#6083ca}
 #blocks h2 span{font:600 14px monospace;letter-spacing:.5px}
 pre{background:#edf4f7;padding:12px;margin-bottom:12px;border-radius:7px;max-height:200px;overflow:auto;color:#23516c}
+#preview{white-space:pre;overflow-wrap:normal;font:12px/1.7 Consolas,monospace;padding:10px 8px}
+@media(min-width:1380px){#preview{font-size:13px}}
 #send{width:100%;padding:12px}
 #error,.bad{color:#c8442b}
 #state.ok{color:var(--accent)}
 .console{background:#132437;color:#e1eaf4;border:none}
 .console label{color:#bdd0df}
 .console button,.console select{background:#24384c;border-color:#395168;font-size:12px}
+#logToggle{display:inline-flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums}
+#logToggle::before{content:"";width:3px;height:10px;border-inline:3px solid currentColor}
+#logToggle.paused{color:#10283a;background:#67efd0;border-color:#67efd0}
+#logToggle.paused::before{width:0;height:0;border:5px solid transparent;border-left:8px solid currentColor;border-right:0}
+#logToggle:focus-visible,#logs:focus-visible{outline:2px solid #67efd0;outline-offset:3px}
 output{display:block;background:#20364a;padding:10px;margin-bottom:14px;border-radius:6px;max-height:135px;overflow:auto}
 output.ok{color:#67efd0}
 #logs{height:40vh;overflow:auto;font-size:13px;margin-top:12px;scrollbar-color:#45607a transparent}
 #logs div{border-top:1px solid #25394d;padding:6px 0}
 #logs .rx{color:#87ddce}
 #logs .bad,output.bad{color:#ffad89}
-@media(max-width:1100px){.layout{grid-template-columns:1fr 1.5fr}.layout>aside:last-child{grid-column:1/-1;margin-top:16px}}
-@media(max-width:690px){.layout{display:block}article{margin-bottom:16px}section{padding:12px}header small{display:none}}
+@media(max-width:1140px){.layout{grid-template-columns:1fr 1.5fr}.layout>aside:last-child{grid-column:1/-1;margin-top:16px}}
+@media(max-width:690px){.layout{display:block}article{margin-bottom:16px}section{padding:12px}}

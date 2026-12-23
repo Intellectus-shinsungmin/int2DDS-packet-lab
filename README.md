@@ -1,37 +1,63 @@
 # int2DDS Packet Lab
 
-RTPS 메시지를 조립하고 실제 int2DDS Pub/Sub에서 수신 로그와 샘플을 확인하는 데스크톱 시뮬레이터다. 이 저장소는 시뮬레이터 소스만 관리한다. int2DDS 소스는 별도 체크아웃을 사용한다.
+RTPS 메시지를 조립하고 실제 int2DDS, Cyclone DDS, Fast DDS Pub/Sub에서 수신 로그와 샘플을 확인하는 데스크톱 시뮬레이터다. 이 저장소는 시뮬레이터 소스만 관리한다. int2DDS 소스는 별도 체크아웃을 사용한다.
 
 | 경로 | 역할 |
 |---|---|
 | `app/` | Windows 앱, 빌드 설정, 프로세스 및 로그 관리 |
 | `ui/` | IDL 및 RTPS 패킷 편집기 |
 | `rust/` | 정적 타입 Pub/Sub과 int2DDS 전송 어댑터 |
+| `native/` | Windows 내장 DDS 소스 버전, HelloWorld 타입, 빌드 및 패키지 파일 목록 |
 | `packaging/` | 기본 Pub/Sub 빌드 도구와 MSI 생성 스크립트 |
 
 ## 설치
 
 업데이트할 때 열린 Packet Lab 창을 먼저 닫는다. 설치 완료 화면에서 **Open Packet Lab**을 누르면 실행된다. 창 제목의 버전과 릴리스에 표시된 Packet Lab 버전이 일치하는지 확인한다. 설치 실패 또는 취소 화면에는 Windows Installer 로그 경로가 표시된다.
 
-Windows x64용 오프라인 앱이다. [Releases](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/releases)에서 MSI를 내려받아 설치하고 시작 메뉴에서 **int2DDS Packet Lab**을 실행한다. 설치 없이 실행하려면 Portable ZIP 전체를 Windows 로컬 드라이브에 풀고 `portable` 폴더에서 `PacketLab.exe`를 연다. Windows의 .NET Framework 4.8, WebView2 런타임, Visual C++ x64 런타임이 필요하다. 내장 버전에는 int2DDS 실행 파일이 포함되어 있다. 웹 서버, 인터넷 연결, Python, Rust는 필요하지 않다.
+Windows x64용 오프라인 앱이다. [Releases](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/releases)에서 MSI를 내려받아 설치하고 시작 메뉴에서 **int2DDS Packet Lab**을 실행한다. 설치 없이 실행하려면 Portable ZIP 전체를 Windows 로컬 드라이브에 풀고 `portable` 폴더에서 `PacketLab.exe`를 연다. Windows의 .NET Framework 4.8, WebView2 런타임, Visual C++ x64 런타임이 필요하다. int2DDS, [Cyclone DDS 11.1.1](https://github.com/eclipse-cyclonedds/cyclonedds/releases/tag/11.1.1), [Fast DDS 3.6.3](https://github.com/eProsima/Fast-DDS/releases/tag/v3.6.3) 실행 파일과 DDS 라이브러리가 포함된다. 내장 모드는 WSL2, 소스 체크아웃, 컴파일러, 웹 서버, 인터넷 연결이 필요 없다.
+
+## MSI 업데이트
+
+실행 중인 Pub/Sub과 앱을 닫고 기존에 설치한 Windows 사용자 계정에서 새 MSI를 실행한다. 같은 제품군의 이전 버전 또는 같은 버전의 별도 빌드를 발견하면 Windows Installer가 설치 트랜잭션 안에서 교체한다. 롤백이 비활성화된 상태에서의 교체와 더 낮은 버전으로의 설치를 차단한다. 예외로 1.0.5 MSI는 이전에 로컬에서 만든 1.0.6 시험판 두 개만 제품 코드로 식별하여 교체할 수 있다. 설치 완료 후 **Open Packet Lab**은 설치 폴더의 실행 파일을 연다. Portable ZIP과 사용자 소스 폴더는 MSI 관리 대상이 아니다.
+
+사용자 설정은 설치 경로와 분리된 `%LOCALAPPDATA%\int2DDS\PacketLab`에 유지한다. 처음 실행할 때 구 버전에서 Cyclone DDS 또는 Fast DDS의 WSL2 모드가 선택되어 있었다면 원본 설정과 타입을 `settings.<구현체>.<고유값>.bak`에 보존하고 해당 구현체의 내장 `HelloWorld`로 전환한다. 기존 int2DDS 경로와 WSL 배포판은 유지한다. 백업에 실패하면 원본을 유지하고 전환 결과를 로그에 표시한다.
 
 ## 빌드 설정
 
-오른쪽 위 **빌드 설정**에서 실행 환경을 고른다. 소스 루트에는 `Cargo.toml`, `dds`, `derive`, `idl`이 있어야 한다. 빌드 과정에서 선택한 저장소의 코드가 실행되므로 신뢰하는 경로를 사용한다.
+오른쪽 위 **빌드 설정**에서 실행 환경을 고른다. int2DDS 소스 루트에는 `Cargo.toml`, `dds`, `derive`, `idl`이 있어야 한다. 빌드 과정에서 선택한 저장소의 코드가 실행되므로 신뢰하는 경로를 사용한다.
 
 | 환경 | 입력 예시 | 실행 위치 |
 |---|---|---|
-| 내장 실행 파일 | 경로 불필요 | Windows |
+| int2DDS · 내장 | 경로 불필요 | Windows · UDP/TCP |
+| Cyclone DDS 11.1.1 · 내장 | 경로 불필요 | Windows · UDP/TCP |
+| Fast DDS 3.6.3 · 내장 | 경로 불필요 | Windows · UDP/TCP |
 | Windows 소스 빌드 | `C:\src\int2DDS` | Windows |
-| WSL2 소스 빌드 | 배포판 `Ubuntu`, 경로 `/home/conda/conda/int2DDS-examples/int2DDS` | 해당 배포판 |
+| int2DDS WSL2 소스 빌드 | 배포판 `Ubuntu`, 경로 `/home/conda/conda/int2DDS-examples/int2DDS` | 해당 배포판 |
+
+### int2DDS 빌드
 
 **빌드 후 적용**을 누르면 선택한 환경의 Cargo가 필요한 의존성을 인터넷에서 내려받고 IDL 생성기와 Pub/Sub을 빌드한다. 해당 환경에 Rust 툴체인과 링커가 필요하다. WSL2는 Windows에서 접근 가능한 배포판과 기본 사용자 계정의 Cargo를 사용한다. 두 모드 모두 앱은 Windows에서 실행되고 Pub과 Sub은 선택한 환경에서 함께 실행된다.
 
 빌드 출력은 `target/packet-lab-windows` 또는 `target/packet-lab-wsl`에 저장한다. `packet-lab` 기능이 없는 호환 소스는 출력 디렉터리에 dds와 derive 복사본을 만들고 어댑터를 적용한다. 내부 전송 API나 IDL 생성기가 다른 버전은 호환되지 않을 수 있다. 활성 실행 파일을 덮어쓰지 않도록 `typed-a`와 `typed-b`에 번갈아 소스를 생성한다. 빌드가 성공하면 선택한 경로와 타입을 `%LOCALAPPDATA%\int2DDS\PacketLab\settings.json`에 저장한다. 1.0.3 이하에서 사용한 소스 빌드는 첫 실행 시 한 번 다시 빌드해야 한다.
 
+### Cyclone DDS와 Fast DDS
+
+**빌드 설정 → 내장 · Windows x64**에서 구현체를 선택하고 **내장 버전 적용**을 누른다. **닫기** 후 UDP 또는 TCP를 선택해 **실행**한다. **매칭 완료**가 표시되면 기본 INFO_TS + DATA에 메시지를 입력해 전송한다. Pub과 Sub은 선택한 구현체로 함께 실행된다. 세 내장 버전 모두 컴파일된 `HelloWorld` 타입을 사용하며 `message` 기본값은 `Hello world!`이다. 기존 내장 `LabText`와 옛 Windows·WSL2 소스 빌드의 기본 `LabText { string message; }` 설정은 원본을 백업한 뒤 내장 `HelloWorld`로 전환한다. 소스 경로와 배포판은 유지한다. 다른 사용자 타입과 이번 버전에서 직접 다시 빌드한 `LabText`는 바꾸지 않는다.
+
+Wire preview는 줄마다 16바이트를 8바이트씩 구분해 표시한다. 왼쪽 오프셋은 16진수이며 직접 편집하는 HEX 데이터에는 포함되지 않는다.
+
+로그 수준은 Debug, Info, Warn, Error 중 선택한 뒤 **실행**한다. Fast DDS에서는 Debug와 Info 모두 라이브러리의 최고 상세 수준인 Info로 동작한다. 매칭, 전송, Sub take 결과와 Packet Lab 자체 오류는 모든 수준에 표시된다. Windows 내장 버전의 오픈 소스 고지는 `DDS-LICENSES.txt`에 있다.
+
+Cyclone DDS와 Fast DDS는 Windows 내장 모드에서만 실행한다. 사용자 지정 IDL을 컴파일하려면 int2DDS의 Windows 또는 WSL2 소스 빌드를 사용한다.
+
+- Cyclone DDS의 UDP는 로컬 데이터 포트로 원본 RTPS 바이트를 전송한다. TCP는 20바이트 RTPS 헤더 다음에 스트림 길이 서브메시지를 추가해 로컬 리스너로 전송한다. TCP의 미리보기에는 이 8바이트가 포함되지 않는다.
+- Fast DDS는 데이터 공유를 끄고 동기 Writer가 전송할 사용자 데이터 메시지를 ChainingTransport에서 편집한 바이트로 교체한다. 하위 UDP/TCP 전송 계층이 실제 전송과 TCP 프레이밍을 맡는다.
+- Reader의 유효한 `dds_take` 또는 `take_next_sample` 결과만 **Sub take 성공**으로 표시한다. 전송 성공과 매칭은 수신 성공을 보장하지 않는다. 로그 세부 수준은 구현체마다 다르다.
+- 두 프로세스의 로컬 포트 기준값은 `7410 + 250 × Domain`이다. Sub은 기준값, Pub은 기준값 + 2를 사용한다. UDP 사용자 포트는 각각 1을 더하고 TCP는 기준 포트에 연결한다. Windows 내장 버전의 TCP에서는 Sub만 수신 대기하고 Pub은 클라이언트로 연결한다. 기존 패킷의 사용자 지정 GUID 및 전체 HEX를 유지할 때는 새 세션의 GUID에 맞게 바꾼다.
+
 ## IDL 타입 재생성
 
-내장 실행 파일은 `LabText` 구조체의 `string message` 필드를 사용한다. 사용자 정의 타입은 필드 편집기에서 구성하거나 **IDL 직접 편집**에 다음과 같이 입력한다.
+내장 실행 파일은 `HelloWorld` 구조체의 `string message` 필드를 사용한다. int2DDS의 사용자 정의 타입은 필드 편집기에서 구성하거나 **IDL 직접 편집**에 다음과 같이 입력한다.
 
 ```idl
 @final
@@ -42,7 +68,7 @@ struct Telemetry {
 };
 ```
 
-**타입 재생성 및 Pub/Sub 배포**를 누른다. 내장 버전을 사용 중이면 Windows 또는 WSL2 소스를 선택한다. 이미 소스를 지정했다면 즉시 빌드한다. 앱은 `Packet.idl`을 저장하고 저장소의 `int2dds-idl`로 `sample.rs`를 만든다. 생성한 Rust 구조체로 DataWriter와 DataReader를 컴파일한다. 성공하면 **빌드 완료** 문구를 표시하고 기존 세션을 종료한 뒤 새 실행 파일로 두 프로세스를 시작한다. 빌드 실패 시 기존 실행 파일과 세션은 유지된다. DATA 값만 변경할 때는 다시 컴파일할 필요가 없다.
+**타입 재생성 및 Pub/Sub 배포**를 누른다. 내장 버전을 사용 중이면 int2DDS의 Windows 또는 WSL2 소스 빌드를 선택한다. 이미 소스를 지정했다면 즉시 빌드한다. 앱은 `Packet.idl`을 저장하고 저장소의 `int2dds-idl`로 `sample.rs`를 만든다. 생성한 Rust 구조체로 DataWriter와 DataReader를 컴파일한다. 성공하면 **빌드 완료** 문구를 표시하고 기존 세션을 종료한 뒤 새 실행 파일로 두 프로세스를 시작한다. 빌드 실패 시 기존 실행 파일과 세션은 유지된다. DATA 값만 변경할 때는 다시 컴파일할 필요가 없다.
 
 단일 최종형 구조체와 1~32개 필드를 지원한다. 이름은 영문자로 시작하고 영문자, 숫자, 밑줄을 합쳐 63자까지 사용할 수 있다. IDL 타입은 `string`, `boolean`, `long`, `unsigned long`, `float`, `double`이다. 중첩 타입, 배열, 키는 지원하지 않는다.
 
@@ -54,12 +80,18 @@ struct Telemetry {
 4. **IDL 타입**에서 위 예제처럼 타입을 배포한 뒤 DATA의 CDR 편집란에서 각 필드 값을 입력한다.
 5. TCP로 변경하고 **다시 실행**하면 같은 편집 내용을 새 세션에서 사용할 수 있다. 직접 입력한 ID와 전체 HEX는 자동 교체되지 않는다.
 
+## 실시간 로그
+
+**일시정지**를 누르면 로그 목록과 스크롤 위치가 고정된다. 패킷 송수신, 로그 수집, Sub take 상태 표시는 계속된다. 멈춘 목록에서 스크롤하거나 Sub, Pub, 경고·오류 필터로 확인할 수 있다.
+
+**재생** 버튼에는 일시정지 후 수집한 전체 로그 수가 표시된다. 재생하면 최근 600건을 기준으로 목록을 갱신한다. 자동 스크롤이 켜져 있으면 최신 줄로 이동한다. **지우기**는 현재 목록과 대기 중인 로그를 모두 비우고 일시정지 여부는 유지한다.
+
 ## 바이트 편집
 
 - CDR은 리틀 엔디언 CDR1 캡슐화 헤더와 타입 순서대로 정렬한 값을 포함한다. UTF-8과 HEX는 캡슐화 없이 원하는 payload 바이트를 넣는다. DATA 끝은 4바이트 경계에 맞춘다.
 - ID와 Flags는 HEX, 길이와 SN 등 수치는 10진수다. Flags의 하위 비트가 서브메시지의 엔디언을 제어한다. INFO_TS의 무효화 비트가 켜지면 본문을 생략한다. Inline QoS는 종료 파라미터까지 직접 넣고 Flags의 Q 비트를 맞춘다.
 - 길이를 비우면 본문 크기를 넣는다. 임의의 서브메시지는 RAW로 추가한다. 전체 HEX 모드에서는 미리보기 시점의 바이트를 그대로 편집하며 자동 정렬이나 SN 증가가 적용되지 않는다. 최대 크기는 60,000바이트다.
-- Pub의 DataWriter는 매칭에 사용한다. 직접 구성한 RTPS 바이트는 Pub의 int2DDS 전송 플러그인으로 Sub의 로컬 유니캐스트 포트에 보낸다. 일반 DataWriter의 히스토리나 재전송 절차는 사용하지 않는다. TCP의 프레이밍은 플러그인이 처리한다.
+- int2DDS 모드에서 Pub의 DataWriter는 매칭에 사용한다. 직접 구성한 RTPS 바이트는 Pub의 int2DDS 전송 플러그인으로 Sub의 로컬 유니캐스트 포트에 보낸다. 일반 DataWriter의 히스토리나 재전송 절차는 사용하지 않는다. TCP의 프레이밍은 플러그인이 처리한다.
 - 앱은 자식 프로세스와 표준 입출력으로 통신한다. 패킷 목적지는 IPv4 루프백을 사용한다. DDS 리스너의 바인딩은 int2DDS 설정을 따른다. UDP 탐색 포트는 `7410 + 250 × domain`과 그 값에 2를 더한 값이며 각 사용자 포트는 탐색 포트보다 1 크다. TCP는 같은 두 탐색 포트를 사용한다. 포트가 사용 중이면 다른 도메인을 선택한다.
 
 ## GitHub Actions에서 Windows 릴리스 만들기
@@ -76,20 +108,22 @@ gh workflow run release.yml --ref main -f int2dds_version=v1.0.1 -f publish=true
 
 비공개 Packet Lab 저장소의 `main`에서만 실행한다. int2DDS의 게시된 릴리스만 선택할 수 있다. 사전 릴리스를 지정하면 Packet Lab도 사전 릴리스로 배포한다. int2DDS가 비공개라면 **Settings → Secrets and variables → Actions**에 해당 소스 저장소의 **Contents 읽기** 권한만 가진 토큰을 `INT2DDS_READ_TOKEN`으로 등록한다. Packet Lab 게시에는 워크플로의 `GITHUB_TOKEN`을 사용한다.
 
-Packet Lab 버전은 앱 매니페스트의 기본 버전 `1.0.4`에 워크플로 실행 번호를 더한다. 예를 들어 실행 번호 1에서 int2DDS `v1.0.1`을 선택하면 태그는 `v1.0.5-int2dds-1.0.1`이다. 실패하거나 빌드만 한 실행도 번호를 사용한다. 이미 게시한 태그는 덮어쓰지 않는다. 같은 int2DDS 버전으로 다시 배포하려면 **Run workflow**로 새 실행을 시작한다. 릴리스 설명에는 두 저장소의 커밋이 기록된다.
+Packet Lab 배포 버전은 앱 매니페스트의 앞 세 자리다. GitHub Actions 실행 번호는 파일 버전의 네 번째 자리에만 반영한다. 예를 들어 Packet Lab `1.0.5`에서 int2DDS `v1.0.1`을 선택하면 태그는 `v1.0.5-int2dds-1.0.1`이다. 이미 게시한 태그는 덮어쓰지 않는다. 같은 int2DDS 릴리스를 새 버전으로 게시하려면 앱 매니페스트의 버전을 먼저 올린다. 릴리스 설명에는 두 저장소의 커밋이 기록된다.
 
 ## Windows 패키지 만들기
 
-Windows 로컬 드라이브에서 이 저장소의 루트를 열고 PowerShell로 실행한다. Windows용 Rust와 C++ 빌드 도구, .NET Framework 4.8, WebView2 SDK가 필요하다. SDK는 압축 해제한 NuGet 패키지 루트를 지정하거나 로컬 NuGet 캐시를 사용한다.
+Windows 로컬 드라이브에서 이 저장소의 루트를 열고 PowerShell로 실행한다. Windows용 Rust와 Visual Studio 2022 C++ x64 빌드 도구(Windows SDK 및 Ninja 포함), CMake 3.22 이상, .NET Framework 4.8, WebView2 SDK가 필요하다. SDK는 압축 해제한 NuGet 패키지 루트를 지정하거나 로컬 NuGet 캐시를 사용한다.
 
 ```powershell
 .\package.ps1 -Int2DDSRoot C:\src\int2DDS -WebViewSdk C:\SDK\Microsoft.Web.WebView2
 ```
 
-외부 int2DDS의 IDL 생성기로 기본 LabText 타입을 생성하고 `target/packet-lab-package` 아래에 Windows용 실행 파일을 빌드한다. 기존 Packet Lab의 LabText용 Windows 실행 파일이 있으면 다음 명령으로 재사용할 수 있다.
+로컬 패키징과 GitHub Actions 모두 `native/build.ps1`을 실행한다. 최초 빌드 시 공개 GitHub 태그의 소스를 내려받고 SHA-256을 확인한 뒤 Cyclone DDS, Fast DDS, Fast CDR 2.5.0과 의존성을 Release x64로 빌드한다. 다시 실행하면 `target/native`의 캐시를 사용한다. 버전을 변경할 때는 태그와 체크섬, CMake 요구 버전, DLL 목록 및 앱의 버전 표기를 함께 갱신하고 `-NativeBuildRoot C:\build\dds-new`와 같이 새 경로를 지정한다.
+
+소스 빌드 시 Cargo 메타데이터에서 int2dds 패키지 버전을 읽어 **DDS 구현체 및 빌드 설정**에 표시한다. 외부 int2DDS의 IDL 생성기로 기본 HelloWorld 타입을 생성하고 `target/packet-lab-package` 아래에 Windows용 실행 파일을 빌드한다. HelloWorld와 네 로그 수준을 지원하는 Windows 실행 파일을 재사용할 때는 해당 바이너리의 버전을 `-Int2DDSVersion`으로 지정한다. 생략하면 버전 표시는 제외된다.
 
 ```powershell
-.\package.ps1 -WorkerPath C:\artifacts\packet_lab.exe -WebViewSdk C:\SDK\Microsoft.Web.WebView2
+.\package.ps1 -WorkerPath C:\artifacts\packet_lab.exe -Int2DDSVersion 1.0.1 -WebViewSdk C:\SDK\Microsoft.Web.WebView2
 ```
 
 결과물은 이 저장소의 `dist/packet-lab/`에 생성된다. 패키지를 만든 뒤에는 앱에서 별도의 Windows 또는 WSL2 int2DDS 소스를 선택할 수 있다.

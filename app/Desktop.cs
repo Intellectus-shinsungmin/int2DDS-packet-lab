@@ -27,7 +27,7 @@ namespace PacketLab {
         }
 
         Desktop() {
-            Text = "int2DDS Packet Lab " + typeof(Desktop).Assembly.GetName().Version.ToString(3);
+            Text = "int2DDS Packet Lab " + BuildTarget.AppVersion;
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;

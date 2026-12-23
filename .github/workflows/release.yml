@@ -125,7 +125,7 @@ jobs:
           tag="v$VERSION-int2dds-${DDS_TAG#v}"
           existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
           if grep -Fxq "refs/tags/$tag" <<< "$existing"; then
-            echo "::error::Release tag $tag already exists. Start a new workflow run."
+            echo "::error::Release tag $tag already exists. Bump the Packet Lab manifest version before publishing again."
             exit 1
           fi
           base="int2DDS-Packet-Lab-$VERSION-int2DDS-${DDS_TAG#v}"

@@ -6,6 +6,8 @@ let applied=null, idlError="", deployAfterBuild=false;
 const encoder = new TextEncoder();
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,"0")).join("");
 let state = {ready:{},config:{}}, cursor = 0, busy = false, blocks = [], fields = [];
+const logLimit = 600;
+let pausedLines = null, unreadLogs = 0;
 let historyLines = [], lastSession = -1, packet = "", nextSN = 1n;
 
 function unhex(value, length) {
@@ -75,7 +77,7 @@ const guid = role=>state.ready[role]?.guid || "0".repeat(32);
 const writer = ()=>guid("tx").slice(24);
 const reader = ()=>guid("rx").slice(24);
 const destination = ()=>guid("rx").slice(0,24);
-const initial = type=>type==="string"?"Hello, int2DDS!":type==="bool"?"true":"0";
+const initial = type=>type==="string"?"Hello world!":type==="bool"?"true":"0";
 function create(kind) {
     const id={DATA:"15",INFO_TS:"09",INFO_DST:"0e",HEARTBEAT:"07",RAW:"01"}[kind];
     return {kind,id,flags:kind==="DATA"?"05":"01",length:"",seconds:String(Math.floor(Date.now()/1000)),
@@ -228,6 +230,15 @@ function changedSetting(current, active) {
             field !== activeMembers[i][0] || kind !== activeMembers[i][1])) return "타입 필드";
     return "";
 }
+function formatWire(data, offsets=true) {
+    const lines=[];
+    for(let pos=0;pos<data.length;pos+=32) {
+        const bytes=data.slice(pos,pos+32).match(/../g);
+        const offset=offsets?(pos/2).toString(16).padStart(4,"0")+"  ":"";
+        lines.push(offset+bytes.slice(0,8).join(" ")+(bytes.length>8?"  "+bytes.slice(8).join(" "):""));
+    }
+    return lines.join("\n");
+}
 function preview() {
     let error="";
     const pendingType=!applied?.available||JSON.stringify(settings().schema)!==JSON.stringify(applied.schema);
@@ -243,8 +254,7 @@ function preview() {
         if(!bytes.length||bytes.length>60000) throw Error("패킷 크기는 1~60000 B입니다.");
         packet=hex(bytes);
         $("size").textContent=bytes.length+" B";
-        $("preview").textContent=packet.match(/.{1,24}/g).map((s,i)=>
-            (12*i).toString(16).padStart(4,"0")+"  "+s.match(/../g).join(" ")).join("\n");
+        $("preview").textContent=formatWire(packet);
         const changed=state.running && changedSetting(settings(),state.config);
         if(changed && !pendingType) error=changed+" 변경을 적용하려면 다시 실행하세요.";
     } catch(e) {
@@ -288,25 +298,30 @@ function request(path,body={}) {
     });
 }
 const paths={windows:"",wsl:""};
+const vendors={cyclone:"0110",fastdds:"010f"};
+const engines={cyclone:"Cyclone DDS",fastdds:"Fast DDS"};
 let environment="builtin", building=false;
+const embedded=()=>["builtin","builtin-cyclone","builtin-fastdds"].includes(environment);
 function showOptions(){
     const wsl=environment==="wsl";
     $("distroLabel").hidden=!wsl;
-    $("custom").hidden=environment==="builtin";
+    $("custom").hidden=embedded();
     $("root").placeholder=wsl?"/home/user/int2DDS":"C:\\src\\int2DDS";
     $("root").value=paths[environment]||"";
-    $("build").textContent=environment==="builtin"?"내장 버전 적용":
+    $("build").textContent=embedded()?"내장 버전 적용":
         deployAfterBuild?"빌드 및 Pub/Sub 배포":"빌드 후 적용";
     $("buildInfo").className="";
-    $("buildInfo").textContent=environment==="builtin"?"내장 타입 LabText를 사용합니다. 사용자 타입은 Windows 또는 WSL2 소스를 선택하세요.":
+    $("buildInfo").textContent=embedded()?"Windows 내장 · HelloWorld · UDP/TCP · 별도 빌드 없이 실행합니다. 사용자 IDL은 int2DDS 소스 빌드에서 지원합니다.":
         "빌드할 타입 · "+$("type").value+(deployAfterBuild?" · 완료 후 Pub/Sub을 실행합니다.":" · 성공 시 기존 세션이 종료됩니다.");
-    $("build").disabled=deployAfterBuild&&environment==="builtin";
+    $("build").disabled=deployAfterBuild&&embedded();
     $("buildLog").hidden=true;
 }
 function openBuild(deploy) {
     if(building||busy||!applied) return;
     deployAfterBuild=deploy;
     environment=applied.environment;
+    for(const option of $("environment").options) option.disabled=deploy&&option.value.startsWith("builtin");
+    if(deploy && embedded()) environment=paths.wsl&&!paths.windows?"wsl":"windows";
     $("environment").value=environment;
     $("distro").value=applied.distro;
     showOptions();
@@ -315,7 +330,7 @@ function openBuild(deploy) {
 $("settings").onclick=()=>openBuild(false);
 $("deploy").onclick=()=>{
     openBuild(true);
-    if(environment!=="builtin" && $("buildDialog").open) $("build").click();
+    if($("buildDialog").open && !applied.environment.startsWith("builtin")) $("build").click();
 };
 $("close").onclick=()=>$("buildDialog").close();
 $("environment").onchange=()=>{
@@ -330,16 +345,16 @@ $("build").onclick=async()=>{
     $("buildLog").textContent="";
     $("buildLog").hidden=true;
     $("buildInfo").className="";
-    $("buildInfo").textContent=environment==="builtin"?"적용 중…":"IDL 생성 및 컴파일 중…";
+    $("buildInfo").textContent=embedded()?"적용 중…":"IDL 생성 및 컴파일 중…";
     $("deployed").textContent="";
     let launch=false;
     try {
-        if(environment!=="builtin" && idlError) throw Error(idlError);
+        if(!embedded() && idlError) throw Error(idlError);
         const info=await request("build",{environment,root:$("root").value.trim(),
             distro:$("distro").value.trim(),schema:settings().schema});
         applyInfo(info);
         launch=deployAfterBuild;
-        const message=(environment==="builtin"?"내장 버전 적용 완료":"빌드 완료 · Pub/Sub 배포 완료")+" · "+info.schema[0];
+        const message=(embedded()?"내장 버전 적용 완료":"빌드 완료 · Pub/Sub 배포 완료")+" · "+info.schema[0];
         $("active").textContent=message+"　/　"+info.label;
         for(const id of ["buildInfo","deployed"]) {
             $(id).className="ok";
@@ -361,18 +376,26 @@ $("build").onclick=async()=>{
     }
 };
 $("buildDialog").oncancel=e=>{if(building)e.preventDefault();};
+function updateLogToggle() {
+    const button=$("logToggle");
+    const paused=pausedLines!==null;
+    const count=unreadLogs>logLimit?logLimit+"+":unreadLogs;
+    button.classList.toggle("paused",paused);
+    button.textContent=paused ? "재생"+(count?" · 새 로그 "+count+"건":"") : "일시정지";
+    button.title=paused ? "로그 표시 재개 · 최근 "+logLimit+"건까지 표시" : "송수신과 로그 수집은 계속됩니다";
+}
 function drawLogs() {
     const filter=$("filter").value, pane=$("logs");
     const position=pane.scrollTop;
     pane.replaceChildren();
-    for(const [,ts,role,line] of historyLines) {
+    for(const [,ts,role,line] of pausedLines ?? historyLines) {
         const bad=/error|warn|panic|failed|rejected|^EXIT/i.test(line);
         if(filter && filter!==role && !(filter==="err"&&bad)) continue;
         const time=new Date(ts).toTimeString().slice(0,8);
         const label={rx:"SUB",tx:"PUB",lab:"LAB"}[role];
         element("div",pane,time+"  "+label+"  "+line).className=bad?"bad":role;
     }
-    pane.scrollTop=$("follow").checked?pane.scrollHeight:position;
+    pane.scrollTop=pausedLines===null && $("follow").checked?pane.scrollHeight:position;
 }
 async function refresh() {
     const updated=await request("state",{after:cursor});
@@ -412,8 +435,12 @@ async function refresh() {
                msg.includes("RTPS rejected:")||msg.includes("RTPS handler:"))
                 result(role.toUpperCase()+" · "+msg,"bad");
         }
-        historyLines=historyLines.concat(state.logs).slice(-600);
-        drawLogs();
+        historyLines=historyLines.concat(state.logs).slice(-logLimit);
+        if(pausedLines===null) drawLogs();
+        else {
+            unreadLogs+=state.logs.length;
+            updateLogToggle();
+        }
     }
 }
 let pending=Promise.resolve();
@@ -452,8 +479,30 @@ async function command(path,body) {
 $("start").onclick=()=>command("start",settings());
 $("stop").onclick=()=>command("stop");
 $("send").onclick=()=>command("send",{session:state.session,hex:packet});
+$("logToggle").onclick=()=>{
+    if(pausedLines===null) {
+        pausedLines=historyLines;
+        $("result").style.height=$("result").getBoundingClientRect().height+"px";
+    } else {
+        pausedLines=null;
+        unreadLogs=0;
+        $("result").style.height="";
+        drawLogs();
+    }
+    updateLogToggle();
+};
 $("filter").onchange=drawLogs;
-$("clear").onclick=()=>{historyLines=[];drawLogs();result("Sub take 대기 중");};
+$("follow").onchange=()=>{
+    if(pausedLines===null && $("follow").checked) $("logs").scrollTop=$("logs").scrollHeight;
+};
+$("clear").onclick=()=>{
+    historyLines=[];
+    if(pausedLines!==null) pausedLines=[];
+    unreadLogs=0;
+    updateLogToggle();
+    drawLogs();
+    result("Sub take 대기 중");
+};
 $("addField").onclick=()=>{
     fields.push(["field"+(fields.length+1),"string"]);
     blocks.forEach(b=>b.values.push(""));
@@ -469,7 +518,7 @@ $("add").onclick=()=>{
 };
 $("manual").onchange=()=>{
     $("raw").hidden=!$("manual").checked;
-    if($("manual").checked) $("raw").value=$("preview").textContent.split("\n").map(l=>l.slice(6)).join("\n");
+    if($("manual").checked) $("raw").value=formatWire(packet,false);
     preview();
 };
 $("reset").onclick=()=>{
@@ -490,6 +539,13 @@ async function loop() {
     setTimeout(loop,500);
 }
 function applyInfo(info) {
+    $("appVersion").textContent=info.appVersion;
+    $("int2ddsBuiltin").textContent="int2DDS"+(info.int2ddsVersion?" "+info.int2ddsVersion:"")+" · 내장";
+    const vendor=$("vendor");
+    const auto=vendor.value===vendor.defaultValue;
+    vendor.defaultValue=vendors[info.environment.replace(/^builtin-/,"")]||"0119";
+    if(auto) vendor.value=vendor.defaultValue;
+    $("engineName").textContent=engines[info.environment.replace(/^builtin-/,"")]||"int2DDS";
     applied=info;
     $("active").textContent=info.label;
     environment=info.environment;

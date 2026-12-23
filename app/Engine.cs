@@ -27,13 +27,46 @@ namespace PacketLab {
         static readonly Regex ansi = new Regex(@"\x1b\[[0-9;]*m");
         static readonly Regex endpoint = new Regex(@"^LAB READY ([a-f0-9]{32}) \d+ (\d+)$");
 
+        string backup;
+
+        void SaveTarget(BuildTarget value) {
+            var temp = settings + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try {
+                value.SettingsVersion = 1;
+                File.WriteAllText(temp, json.Serialize(value));
+                if (File.Exists(settings)) File.Replace(temp, settings, backup);
+                else File.Move(temp, settings);
+                backup = null;
+            } finally {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+        }
+
         public Engine() {
             Directory.CreateDirectory(Home);
             try {
                 if (File.Exists(settings)) {
                     var saved = json.Deserialize<BuildTarget>(File.ReadAllText(settings));
-                    saved.CompiledIdl();
-                    target = saved;
+                    bool legacy = saved.Mode == "cyclone" || saved.Mode == "fastdds";
+                    bool oldSource = saved.IsOldDefault();
+                    if (legacy || oldSource || (saved.Builtin && saved.TypeName != BuildTarget.DefaultType)) {
+                        var mode = legacy ? "builtin-" + saved.Mode : oldSource ? "builtin" : saved.Mode;
+                        target = saved.Select(mode, "", "", null);
+                        backup = Path.Combine(Home, "settings." + saved.Mode + "." +
+                            Guid.NewGuid().ToString("N") + ".bak");
+                        var original = backup;
+                        try {
+                            SaveTarget(target);
+                            Log("lab", target.Label + " · " + target.TypeName + "로 전환했습니다. 이전 설정과 타입 백업 · " + original);
+                        } catch (Exception e) {
+                            Log("lab", "내장 " + target.TypeName + "로 임시 전환했습니다. 설정 백업 및 저장 실패 · " + e.Message);
+                        }
+                    } else {
+                        if (!saved.Builtin && saved.Mode != "windows" && saved.Mode != "wsl")
+                            throw new Exception("지원하지 않는 실행 환경입니다.");
+                        saved.CompiledIdl();
+                        target = saved;
+                    }
                 }
             } catch (Exception e) {
                 Log("lab", "설정 복원 실패 · " + e.Message);
@@ -87,7 +120,7 @@ namespace PacketLab {
             var mode = (string)body["mode"];
             var level = (string)body["level"];
             int domain = (int)body["domain"];
-            if ((mode != "tcp" && mode != "udp") || (level != "info" && level != "debug")
+            if ((mode != "tcp" && mode != "udp") || !new[]{"debug","info","warn","error"}.Contains(level)
                  || domain < 0 || domain > 99) throw new Exception("전송 설정을 확인하세요.");
             if (BuildTarget.Idl((IList)body["schema"]) != target.CompiledIdl())
                 throw new Exception("타입 재생성 및 배포를 먼저 실행하세요.");
@@ -159,7 +192,7 @@ namespace PacketLab {
                 port = ((Map)ready["rx"])["port"];
                 Log("lab","TX → 127.0.0.1:" + port + "  " + data.Length + " B  " + hex);
             }
-            Write("tx", json.Serialize(new object[]{port, data}));
+            Write("tx", target.Native ? hex : json.Serialize(new object[]{port, data}));
         }
 
         public object Handle(string path, Map body, IProgress<string> progress) {
@@ -175,10 +208,10 @@ namespace PacketLab {
                         var next = target.Select((string)body["environment"], (string)body["root"],
                                                  (string)body["distro"], (IList)body["schema"]);
                         next.Build(progress, p => compiler = p);
-                        File.WriteAllText(settings, json.Serialize(next));
+                        SaveTarget(next);
                         Stop();
                         target = next;
-                        var status = (target.Mode=="builtin" ? "내장 버전 적용 완료" : "빌드 완료 · Pub/Sub 타입 배포 완료") +
+                        var status = (target.Builtin ? "내장 버전 적용 완료" : "빌드 완료 · Pub/Sub 타입 배포 완료") +
                             " · " + target.TypeName;
                         Log("lab",status);
                         progress.Report(status);

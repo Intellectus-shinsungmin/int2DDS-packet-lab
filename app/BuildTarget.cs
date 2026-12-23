@@ -13,7 +13,22 @@ namespace PacketLab {
     public sealed class BuildTarget {
         public string Mode = "builtin", WindowsRoot = "", LinuxRoot = "", Distro = "Ubuntu";
         public string Slot = "";
-        public string TypeName = "LabText";
+        public int SettingsVersion;
+        internal bool IsOldDefault() {
+            return SettingsVersion == 0 && (Mode == "wsl" || Mode == "windows") &&
+                TypeName == "LabText" && Fields != null && Fields.Length == 1 &&
+                Fields[0] != null && Fields[0].SequenceEqual(new[]{"message","string"});
+        }
+        [ScriptIgnore]
+        public bool Builtin { get { return Mode == "builtin" || Mode == "builtin-cyclone" || Mode == "builtin-fastdds"; } }
+        [ScriptIgnore]
+        public bool Native { get { return Mode == "builtin-cyclone" || Mode == "builtin-fastdds"; } }
+        internal static readonly string AppVersion = typeof(BuildTarget).Assembly.GetName().Version.ToString(3);
+        public const string DefaultType = "HelloWorld";
+        static readonly string Int2DDSVersion = Assembly.GetExecutingAssembly()
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Where(a => a.Key == "Int2DDSVersion").Select(a => a.Value).FirstOrDefault();
+        public string TypeName = DefaultType;
         public string[][] Fields = new[]{new[]{"message","string"}};
         static readonly Dictionary<string,string> Kinds = new Dictionary<string,string> {
             {"string","string"}, {"bool","boolean"}, {"int32","long"}, {"uint32","unsigned long"},
@@ -39,35 +54,45 @@ namespace PacketLab {
         }
         public string CompiledIdl() { return Idl(new object[]{TypeName,Fields}); }
         public bool Available() {
-            return Mode == "builtin" || ((Slot=="a" || Slot=="b") && File.Exists(Path.Combine(LocalRoot,Worker)));
+            if (!Builtin) return (Slot=="a" || Slot=="b") && File.Exists(Path.Combine(LocalRoot,Worker));
+            if (!File.Exists(Worker)) return false;
+            var dir = AppDomain.CurrentDomain.BaseDirectory;
+            if (Mode == "builtin-cyclone") return File.Exists(Path.Combine(dir,"ddsc.dll"));
+            if (Mode == "builtin-fastdds") return File.Exists(Path.Combine(dir,"fastdds-3.6.dll"))
+                && File.Exists(Path.Combine(dir,"fastcdr-2.5.dll"));
+            return true;
         }
         bool Linux { get { return Mode == "wsl"; } }
         string Root { get { return Linux ? LinuxRoot : WindowsRoot; } }
         string LocalRoot {
-            get { return Linux ? @"\\wsl.localhost\" + Distro + LinuxRoot.Replace('/','\\') : WindowsRoot; }
+            get { return Linux ? @"\\wsl.localhost\" + Distro + Root.Replace('/','\\') : WindowsRoot; }
         }
         internal bool Packaging { get; set; }
         string Output { get { return "target/packet-lab-" + (Packaging ? "package" : Mode); } }
         string Worker {
-            get { return Mode == "builtin" ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "packet_lab.exe")
+            get { return Builtin ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                Mode == "builtin-cyclone" ? "packet_lab_cyclone.exe" :
+                Mode == "builtin-fastdds" ? "packet_lab_fastdds.exe" : "packet_lab.exe")
                 : Output + "/debug/packet_lab_" + Slot + (Linux ? "" : ".exe"); }
         }
         [ScriptIgnore]
         public string Label {
-            get { return Mode == "builtin" ? "내장 실행 파일 · Windows x64" :
+            get { return Builtin ? (Mode == "builtin-cyclone" ? "Cyclone DDS 11.1.1" :
+                Mode == "builtin-fastdds" ? "Fast DDS 3.6.3" : "int2DDS " + Int2DDSVersion) + " · 내장 · Windows x64" :
+                "int2DDS · " +
                 (Linux ? "WSL2 · " + Distro : "Windows") + "  /  " + Root; }
         }
         public object Info() {
-            return new { label = Label, environment = Mode, distro = Distro, windows = WindowsRoot,
+            return new { label = Label, appVersion = AppVersion, int2ddsVersion = Int2DDSVersion, environment = Mode, distro = Distro, windows = WindowsRoot,
                          wsl = LinuxRoot, schema = new object[]{TypeName,Fields}, available = Available() };
         }
 
         public BuildTarget Select(string mode, string root, string distro, IList schema) {
             var next = (BuildTarget)MemberwiseClone();
             next.Mode = mode;
-            if (mode=="builtin") {
+            if (next.Builtin) {
                 next.Slot="";
-                next.TypeName="LabText";
+                next.TypeName=DefaultType;
                 next.Fields=new[]{new[]{"message","string"}};
             } else {
                 Idl(schema);
@@ -82,7 +107,7 @@ namespace PacketLab {
         }
 
         void CheckRoot() {
-            if (Mode == "builtin") return;
+            if (Builtin) return;
             if (Linux) {
                 if (!Regex.IsMatch(Distro, @"^[\w.-]+$") || Distro == "." || Distro == ".." ||
                     !Root.StartsWith("/") || Root.Contains("\\") || Root.Split('/').Contains(".."))
@@ -97,7 +122,8 @@ namespace PacketLab {
 
         public void Validate() {
             CheckRoot();
-            if (!Available() || !File.Exists(Mode == "builtin" ? Worker : Path.Combine(LocalRoot,Worker)))
+            if (Builtin && !Available()) throw new Exception("내장 실행 파일 또는 DLL이 없습니다. 패키지 전체를 다시 설치하거나 압축 해제하세요.");
+            if (!Builtin && !Available())
                 throw new Exception("실행 파일이 없습니다. 빌드 설정에서 다시 빌드하세요.");
         }
 
@@ -121,7 +147,8 @@ namespace PacketLab {
         }
 
         public ProcessStartInfo Run(params string[] args) {
-            if (!Linux) return Command(Mode == "builtin" ? Worker : Path.Combine(Root,Worker), args);
+            if (Builtin) return Command(Worker, args);
+            if (!Linux) return Command(Path.Combine(Root,Worker), args);
             return Command("/usr/bin/env", new[]{"-u","INT2DDS_NETWORK_IP","-u","INT2DDS_NETWORK_INTERFACE",
                 "-u","INT2DDS_EXTERNAL_ADDRESS","INT2DDS_USE_LOOPBACK_INTERFACE=true",
                 "INT2DDS_FORCE_LOOPBACK_MULTICAST=true","INT2DDS_TRANSPORT="+args[1],"./"+Worker}
@@ -133,6 +160,10 @@ namespace PacketLab {
                 "export PATH=\"$HOME/.cargo/bin:$PATH\"; export CARGO_NET_OFFLINE=false; exec cargo \"$@\"",
                 "cargo"}.Concat(args).ToArray()) : Command("cargo.exe",args);
             psi.EnvironmentVariables["CARGO_NET_OFFLINE"]="false";
+            Compile(psi, progress, running);
+        }
+
+        void Compile(ProcessStartInfo psi, IProgress<string> progress, Action<Process> running) {
             progress.Report(psi.FileName + " " + psi.Arguments);
             using (var child = new Process {StartInfo=psi}) {
                 DataReceivedEventHandler output = (s,e) => { if(e.Data!=null) progress.Report(e.Data); };
@@ -152,7 +183,7 @@ namespace PacketLab {
 
         public void Build(IProgress<string> progress, Action<Process> running) {
             CheckRoot();
-            if (Mode == "builtin") { Validate(); return; }
+            if (Builtin) { Validate(); return; }
             progress.Report(Label);
             var relative = Output + "/typed-" + Slot;
             var work = Path.Combine(LocalRoot,relative);

@@ -53,7 +53,13 @@ pub fn run() {
     let domain: i32 = args[3].parse().unwrap();
     assert!(matches!(mode.as_str(), "udp" | "tcp") && (0..=99).contains(&domain));
     set_log_type(LogType::Console);
-    set_console_log_level(if args[4] == "debug" { LogLevel::Debug } else { LogLevel::Info });
+    set_console_log_level(match args[4].as_str() {
+        "debug" => LogLevel::Debug,
+        "info" => LogLevel::Info,
+        "warn" => LogLevel::Warn,
+        "error" => LogLevel::Error,
+        _ => panic!("invalid log level"),
+    });
     let mut qos = DomainParticipantQos::default();
     let id = i32::from(tx);
     let base = 7410 + 250 * domain;
