@@ -2,7 +2,7 @@
 
 ## 배포 전
 
-1. [앱 매니페스트](app/PacketLab.manifest)의 `assemblyIdentity` 버전 앞 세 자리와 배포할 int2DDS 태그를 확인한다. Packet Lab 1.0.0과 int2DDS v1.0.1 조합의 릴리스 태그는 `v1.0.0-int2dds-1.0.1`이다. 두 버전은 독립적으로 관리한다.
+1. [앱 매니페스트](app/PacketLab.manifest)의 `assemblyIdentity` 버전 앞 세 자리와 배포할 int2DDS 태그를 확인한다. Packet Lab 1.0.1과 int2DDS v1.0.2 조합의 릴리스 태그는 `v1.0.1-int2dds-1.0.2`이다. 두 버전은 독립적으로 관리한다.
 2. [구성 요소별 고지](THIRD_PARTY_NOTICES.md)의 버전과 [라이선스 원문](licenses/)이 배포 대상과 맞는지 확인한다. Rust 워커의 의존성 고지는 패키징 중에 생성한다.
 3. [Release Packet Lab](.github/workflows/release.yml)을 `main`에서 실행한다. 게시 전에 설치를 확인하려면 **GitHub Releases에 게시**를 해제하고 빌드 결과를 내려받는다. 실행 중에는 저장소 공개 범위를 변경하지 않는다.
 

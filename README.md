@@ -20,7 +20,7 @@ Packet Lab은 Eclipse Cyclone DDS를 **EDL 1.0 (BSD-3-Clause)** 조건으로, eP
 
 업데이트할 때 열린 Packet Lab 창을 먼저 닫는다. 설치 완료 화면에서 **Open Packet Lab**을 누르면 실행된다. 창 제목의 버전과 릴리스에 표시된 Packet Lab 버전이 일치하는지 확인한다. 설치 실패 또는 취소 화면에는 Windows Installer 로그 경로가 표시된다.
 
-Windows x64용 오프라인 앱이다. [Releases](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/releases)에서 MSI를 내려받아 설치하고 시작 메뉴에서 **int2DDS Packet Lab**을 실행한다. 설치 없이 실행하려면 Portable ZIP 전체를 Windows 로컬 드라이브에 풀고 `portable` 폴더에서 `PacketLab.exe`를 연다. Windows의 .NET Framework 4.8, WebView2 런타임, Visual C++ x64 런타임이 필요하다. int2DDS, [Cyclone DDS 11.1.1](https://github.com/eclipse-cyclonedds/cyclonedds/releases/tag/11.1.1), [Fast DDS 3.6.3](https://github.com/eProsima/Fast-DDS/releases/tag/v3.6.3) 실행 파일과 DDS 라이브러리가 포함된다. 내장 모드는 WSL2, 소스 체크아웃, 컴파일러, 웹 서버, 인터넷 연결이 필요 없다.
+Windows x64용 오프라인 앱이다. [Releases](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/releases)에서 MSI를 내려받아 설치하고 시작 메뉴에서 **int2DDS Packet Lab**을 실행한다. 설치 없이 실행하려면 Portable ZIP 전체를 Windows 로컬 드라이브에 풀고 `portable` 폴더에서 `PacketLab.exe`를 연다. Windows의 .NET Framework 4.8, WebView2 런타임, Visual C++ x64 런타임이 필요하다. [int2DDS 1.0.2](https://github.com/IntellectusCorp/int2DDS/releases/tag/v1.0.2), [Cyclone DDS 11.1.1](https://github.com/eclipse-cyclonedds/cyclonedds/releases/tag/11.1.1), [Fast DDS 3.6.3](https://github.com/eProsima/Fast-DDS/releases/tag/v3.6.3) 실행 파일과 DDS 라이브러리가 포함된다. 내장 모드는 WSL2, 소스 체크아웃, 컴파일러, 웹 서버, 인터넷 연결이 필요 없다.
 
 ## MSI 업데이트
 
@@ -130,17 +130,17 @@ struct Telemetry {
 
 1. [int2DDS Releases](https://github.com/IntellectusCorp/int2DDS/releases)에서 배포할 태그를 고른다.
 2. [Actions → Release Packet Lab](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/actions/workflows/release.yml)에서 **Run workflow**를 누르고 `main`을 선택한다.
-3. **int2DDS 릴리스 태그**에 `v1.0.1` 또는 `1.0.1`처럼 입력한다. **GitHub Releases에 게시**를 선택한 채 실행하면 [Releases](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/releases)에 Windows x64 MSI, Portable ZIP, `SHA256SUMS.txt`가 올라간다. 체크를 해제하면 빌드만 하고 Actions 실행 화면에서 결과를 7일간 보관한다.
+3. **int2DDS 릴리스 태그**에 `v1.0.2` 또는 `1.0.2`처럼 입력한다. **GitHub Releases에 게시**를 선택한 채 실행하면 [Releases](https://github.com/Intellectus-shinsungmin/int2DDS-packet-lab/releases)에 Windows x64 MSI, Portable ZIP, `SHA256SUMS.txt`가 올라간다. 체크를 해제하면 빌드만 하고 Actions 실행 화면에서 결과를 7일간 보관한다.
 
 저장소 루트에서 GitHub CLI로도 실행할 수 있다.
 
 ```powershell
-gh workflow run release.yml --ref main -f int2dds_version=v1.0.1 -f publish=true
+gh workflow run release.yml --ref main -f int2dds_version=v1.0.2 -f publish=true
 ```
 
 공개·비공개 모두 `main`에서 수동으로 실행한다. 공개 저장소에서는 공개된 int2DDS 릴리스와 기본 `GITHUB_TOKEN`만 사용한다. 비공개 저장소에서 비공개 int2DDS가 필요할 때만 **Contents 읽기** 권한의 `INT2DDS_READ_TOKEN`을 등록한다. 일반 릴리스와 사전 릴리스를 구분하며 빌드 도중 저장소 공개 상태가 바뀌면 게시를 중단한다. 배포 전후에는 [릴리스 검증 절차](PUBLIC_RELEASE.md)를 따른다.
 
-Packet Lab 배포 버전은 앱 매니페스트의 앞 세 자리다. GitHub Actions 실행 번호는 파일 버전의 네 번째 자리에만 반영한다. 예를 들어 Packet Lab `1.0.0`에서 int2DDS `v1.0.1`을 선택하면 태그는 `v1.0.0-int2dds-1.0.1`이다. 이미 게시한 태그는 덮어쓰지 않는다. 같은 int2DDS 릴리스를 새 버전으로 게시하려면 앱 매니페스트의 버전을 먼저 올린다. 릴리스 설명에는 두 저장소의 커밋이 기록된다.
+Packet Lab 배포 버전은 앱 매니페스트의 앞 세 자리다. GitHub Actions 실행 번호는 파일 버전의 네 번째 자리에만 반영한다. 예를 들어 Packet Lab `1.0.1`에서 int2DDS `v1.0.2`를 선택하면 태그는 `v1.0.1-int2dds-1.0.2`이다. 이미 게시한 태그는 덮어쓰지 않는다. 같은 int2DDS 릴리스를 새 버전으로 게시하려면 앱 매니페스트의 버전을 먼저 올린다. 릴리스 설명에는 두 저장소의 커밋이 기록된다.
 
 ### 네이티브 DDS 빌드 캐시
 
@@ -162,7 +162,7 @@ Windows 로컬 드라이브에서 이 저장소의 루트를 열고 PowerShell�
 소스 빌드 시 Cargo 메타데이터에서 int2dds 패키지 버전을 읽어 **DDS 구현체 및 빌드 설정**에 표시한다. 외부 int2DDS의 IDL 생성기로 기본 HelloWorld 타입을 생성하고 `target/packet-lab-package` 아래에 Windows용 실행 파일을 빌드한다. HelloWorld와 네 로그 수준을 지원하는 Windows 실행 파일을 재사용할 때는 해당 바이너리의 버전을 `-Int2DDSVersion`으로 지정한다. 버전을 생략하면 버전 표시는 제외된다. 미리 만든 워커에는 동일한 빌드에서 생성한 `LICENSE-THIRD-PARTY.md`가 필요하다. 기본적으로 워커와 같은 폴더에서 읽으며 다른 위치라면 `-WorkerLicenses`로 지정한다. 해시가 일치하지 않거나 파일이 없으면 소스에서 다시 패키징한다.
 
 ```powershell
-.\package.ps1 -WorkerPath C:\artifacts\packet_lab.exe -Int2DDSVersion 1.0.1 -WebViewSdk C:\SDK\Microsoft.Web.WebView2
+.\package.ps1 -WorkerPath C:\artifacts\packet_lab.exe -Int2DDSVersion 1.0.2 -WebViewSdk C:\SDK\Microsoft.Web.WebView2
 ```
 
 결과물은 이 저장소의 `dist/packet-lab/`에 생성된다. 패키지를 만든 뒤에는 앱에서 별도의 Windows 또는 WSL2 int2DDS 소스를 선택할 수 있다.

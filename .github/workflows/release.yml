@@ -5,9 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       int2dds_version:
-        description: "int2DDS 릴리스 태그 (예: v1.0.1 또는 1.0.1)"
+        description: "int2DDS 릴리스 태그 (예: v1.0.2 또는 1.0.2)"
         required: true
         type: string
+        default: 'v1.0.2'
       publish:
         description: "GitHub Releases에 게시 (해제하면 빌드 결과만 보관)"
         required: true
@@ -37,7 +38,7 @@ jobs:
         run: |
           $tag = $env:REQUESTED.Trim()
           if ($tag -cnotmatch '^v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$' -or $tag.Length -gt 64) {
-            throw 'Expected an int2DDS release version such as v1.0.1.'
+            throw 'Expected an int2DDS release version such as v1.0.2.'
           }
           if (!$tag.StartsWith('v')) { $tag = "v$tag" }
           $release = gh api "repos/IntellectusCorp/int2DDS/releases/tags/$tag" | ConvertFrom-Json
